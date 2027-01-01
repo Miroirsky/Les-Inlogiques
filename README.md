@@ -5,8 +5,11 @@
 **Les Inlogiques** est une plateforme personnelle de découverte et de divertissement pensée comme une **galerie / magazine créatif** au ton complice et légèrement décalé : jeux en ligne, expériences interactives, outils brillants, sites singuliers, vidéos marquantes et trouvailles insolites.
 
 Elle fusionne deux principes ergonomiques forts dans **un seul et unique site (`index.html`)** :
-- **Navigation latérale façon ChatGPT** : barre gauche sombre, rétractable, recherche instantanée (`Ctrl+K`), **Ma Liste**, **Le Labo**, bouton **« Surprends-moi »**, formulaire **« Suggérer une pépite »**, catégories & sous-catégories dépliables, filtres *Humeur & temps dispo* et bloc profil en bas de sidebar.
+- **Navigation latérale façon ChatGPT** : barre gauche sombre, rétractable, recherche instantanée (`Ctrl+K`), **Ma Liste**, **Le Labo**, **Membres** (profils & publications de chaque utilisateur), bouton **« Surprends-moi »**, formulaire **« Suggérer une pépite »**, catégories & sous-catégories dépliables, filtres *Humeur & temps dispo* et bloc profil en bas de sidebar.
 - **Immersion éditoriale façon Netflix + Split-View à droite** : bannière Hero rotative avec **couleur d'accent dynamique**, rangée **« Pour toi »** et catégories triées par un **algorithme intelligent 100 % local**, formats de cartes mixtes (`16:9`, `1:1`, `3:4`), et **panneau latéral droit en Split-View** pour consulter (ou éditer !) les pépites tout en gardant un œil sur le catalogue.
+- **Profils membres, édition des publications & modération** :
+  - Cliquer sur un utilisateur dans **Membres** ou sur *« Déniché par / Proposé par [Pseudo] »* affiche son profil et **tout ce qu'il a publié** (catalogue officiel + propositions Labo).
+  - **Chaque auteur** peut modifier les **champs non obligatoires** de ses propres publications (les champs obligatoires *Lien, Titre, Catégorie, Accroche* restant verrouillés 🔒), tandis que **l'administrateur (`nigan.midi@gmail.com`)** peut modifier **100 % des champs** et **supprimer n'importe quel compte utilisateur**.
 - **Mode Éditeur intégré au compte administrateur (`nigan.midi@gmail.com`)** : plus de fichier `admin.html` séparé ! Dès que tu es connecté avec ton compte administrateur, un bouton **« Passer en Mode Éditeur »** apparaît dans la sidebar pour tout modifier en direct (Drag & Drop, double-clic sur place, ajout d'images WebP, modération du Labo, sauvegarde Cloud + fichiers locaux).
 
 ---

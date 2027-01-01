@@ -23,14 +23,19 @@ import {
   renderCategoryView,
   renderHomeView,
   renderLabView,
+  renderMembersView,
   renderMoodView,
   renderMyListView,
+  renderUserProfileView,
   stopHeroRotation
 } from './ui.js';
 import { initSearchPalette } from './search.js';
 import { initAuthUI, subscribeAuthState } from './auth.js';
 import { resetRecommendationProfile } from './recommender.js';
 import {
+  applyAuthorEditsToCatalog,
+  checkAndEnforceAccountBan,
+  fetchAuthorCatalogEdits,
   fetchCloudCatalogOnce,
   fetchGlobalStatsOnce,
   isAdminUser,
@@ -45,11 +50,13 @@ import {
 const state = {
   data: null,
   editorMode: false,
-  view: 'home', // 'home' | 'category' | 'mood' | 'mylist' | 'lab'
+  view: 'home', // 'home' | 'category' | 'mood' | 'mylist' | 'lab' | 'members' | 'profile'
   activeCategoryId: null,
   activeSubcategoryId: null,
   activeMoodId: null,
   activeTag: null,
+  profileUid: null,
+  profileName: null,
   sortMode: 'auto',
   openItemSlug: null,
   heroIndex: 0,
@@ -126,6 +133,10 @@ function renderApp() {
     renderMyListView(mainEl, state.data, state, callbacks);
   } else if (state.view === 'lab') {
     renderLabView(mainEl, state.data, state, callbacks);
+  } else if (state.view === 'members') {
+    renderMembersView(mainEl, state.data, state, callbacks);
+  } else if (state.view === 'profile') {
+    renderUserProfileView(mainEl, state.data, state, callbacks);
   } else {
     renderHomeView(mainEl, state.data, state, callbacks);
   }
@@ -150,7 +161,9 @@ function openItemBySlug(slug, updateHash = true) {
     onOpenItem: (nextSlug) => openItemBySlug(nextSlug, true),
     onToast: showToast,
     onRequireEmailAuth: () => authUi?.openAuthModal('login'),
-    onRefreshSidebar: () => renderSidebar(state.data, state, callbacks)
+    onRefreshSidebar: () => renderSidebar(state.data, state, callbacks),
+    onRefreshApp: () => renderApp(),
+    onOpenUserProfile: (uid, name) => callbacks.onOpenUserProfile(uid, name)
   });
 }
 
@@ -225,6 +238,31 @@ const callbacks = {
     renderApp();
   },
 
+  onNavigateMembers() {
+    if (state.editorMode) toggleEditorMode();
+    state.view = 'members';
+    state.activeCategoryId = null;
+    state.activeSubcategoryId = null;
+    state.activeMoodId = null;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderApp();
+  },
+
+  onOpenUserProfile(uid, name = 'Membre') {
+    if (state.editorMode) toggleEditorMode();
+    state.view = 'profile';
+    state.profileUid = uid || '';
+    state.profileName = name || 'Membre';
+    state.activeCategoryId = null;
+    state.activeSubcategoryId = null;
+    state.activeMoodId = null;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderApp();
+  },
+
+  onToast: showToast,
+  onRequireEmailAuth: () => authUi?.openAuthModal('login'),
+
   onSurprise() {
     if (!state.data) return;
     const pool = getPublishedItems(state.data);
@@ -276,12 +314,14 @@ async function bootstrap() {
     setData: (next) => {
       state.data = next;
     },
-    onToast: showToast
+    onToast: showToast,
+    onOpenMembersFromEditor: () => callbacks.onNavigateMembers()
   });
 
   authUi = initAuthUI(showToast, {
     isEditorActive: () => state.editorMode,
     onToggleEditor: toggleEditorMode,
+    onOpenMyProfile: (uid, name) => callbacks.onOpenUserProfile(uid, name),
     onResetRecommendations: () => {
       resetRecommendationProfile();
       showToast('Ton profil local de recommandation a été réinitialisé.', 'success');
@@ -304,24 +344,41 @@ async function bootstrap() {
     renderApp();
     syncFromHash();
 
-    // Charge les modifications publiées sur le Cloud par l'admin (meta/catalog, cache 5 min)
-    fetchCloudCatalogOnce(false).then((cloudCatalog) => {
-      if (cloudCatalog && !state.editorMode) {
-        state.data = normalizeData(cloudCatalog);
-        document.title = `${state.data.site.name} — ${state.data.site.slogan}`;
-        if (state.view !== 'lab') renderApp();
-        if (state.openItemSlug) openItemBySlug(state.openItemSlug, false);
+    // Charge les modifications publiées sur le Cloud par l'admin + les détails optionnels des auteurs
+    Promise.all([fetchCloudCatalogOnce(false), fetchAuthorCatalogEdits(false)]).then(
+      ([cloudCatalog, authorEdits]) => {
+        if (!state.editorMode) {
+          if (cloudCatalog) {
+            state.data = normalizeData(cloudCatalog);
+          }
+          if (authorEdits) {
+            applyAuthorEditsToCatalog(state.data, authorEdits);
+          }
+          document.title = `${state.data.site.name} — ${state.data.site.slogan}`;
+          if (state.view !== 'lab' && state.view !== 'members' && state.view !== 'profile') {
+            renderApp();
+          }
+          if (state.openItemSlug) openItemBySlug(state.openItemSlug, false);
+        }
       }
-    });
+    );
 
     // Charge le document unique meta/stats (notes 5★ + réactions, cache 10 min)
     fetchGlobalStatsOnce(false).then(() => {
-      if (!state.editorMode && state.view !== 'lab') renderApp();
+      if (!state.editorMode && state.view === 'home') renderApp();
       if (!state.editorMode && state.openItemSlug) openItemBySlug(state.openItemSlug, false);
     });
 
-    // Réagit aux connexions / déconnexions (affiche le Mode Éditeur uniquement pour nigan.midi@gmail.com)
+    // Réagit aux connexions / déconnexions + vérifie si un compte a été supprimé par l'admin
     subscribeAuthState(async (user) => {
+      if (user && !user.isAnonymous) {
+        const banned = await checkAndEnforceAccountBan(user);
+        if (banned) {
+          showToast("Ce compte utilisateur a été supprimé par l'administrateur.", 'error');
+          return;
+        }
+      }
+
       if (!isAdminUser(user) && state.editorMode) {
         state.editorMode = false;
         exitEditorMode();

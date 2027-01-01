@@ -33,14 +33,23 @@ import {
 } from './recommender.js';
 import {
   QUICK_REACTIONS,
+  deleteLabSuggestion,
+  deleteMemberAccount,
+  fetchAllProfiles,
   fetchLabSuggestions,
+  fetchUserProfile,
   getGlobalStats,
   getItemPublicStats,
+  isAdminUser,
   isEmailAuthenticatedUser,
   rateCatalogItem,
+  saveAuthorCatalogOptionalFields,
+  saveCloudCatalog,
   submitLabSuggestion,
   toggleFavoriteItem,
   toggleItemReaction,
+  updateLabSuggestion,
+  updateMemberProfile,
   voteLabSuggestion
 } from './social.js';
 import { auth } from './firebase.js';
@@ -483,16 +492,21 @@ function renderLabCards(area, suggestions, data, callbacks) {
   });
 
   const uid = auth.currentUser?.uid || '';
+  const admin = isAdminUser();
 
   area.innerHTML = `<div class="lab-grid">
     ${sorted
       .map((sug) => {
         const cat = getCategoryById(data, sug.categoryId);
         const myVote = uid && sug.voters ? sug.voters[uid] : null;
+        const canEdit = admin || (uid && sug.authorUid === uid);
         return `<article class="lab-card">
           <div>
             <div class="catalog-kicker" style="margin-bottom:6px;">
-              ${escapeHtml(cat?.name || 'Découverte')} · Proposé par ${escapeHtml(sug.authorName || 'Ami')}
+              ${escapeHtml(cat?.name || 'Découverte')} · Proposé par
+              <button class="author-link-btn" type="button" data-open-author="${escapeHtml(sug.authorUid || '')}" data-author-name="${escapeHtml(sug.authorName || 'Ami')}">
+                ${escapeHtml(sug.authorName || 'Ami')}
+              </button>
             </div>
             <h3 style="margin:0 0 6px; font-family:var(--font-display); font-size:26px; font-weight:400;">
               ${escapeHtml(sug.title)}
@@ -520,15 +534,61 @@ function renderLabCards(area, suggestions, data, callbacks) {
                 <span>Bof (${sug.mehCount || 0})</span>
               </button>
             </div>
-            <a class="btn btn--secondary btn--sm" href="${escapeHtml(sug.url)}" target="_blank" rel="noopener noreferrer">
-              <span>Tester</span>
-              ${renderIcon('external', 13)}
-            </a>
+            <div style="display:flex; gap:6px; align-items:center;">
+              ${
+                canEdit
+                  ? `<button class="icon-btn icon-btn--ghost" type="button" data-edit-sug="${escapeHtml(sug.id)}" title="${admin ? 'Modifier (Admin : tous les champs)' : 'Modifier mes détails (champs non obligatoires)'}">
+                      ${renderIcon('edit', 14)}
+                    </button>
+                    <button class="icon-btn icon-btn--ghost" type="button" data-del-sug="${escapeHtml(sug.id)}" title="Supprimer" style="color:var(--danger);">
+                      ${renderIcon('trash', 14)}
+                    </button>`
+                  : ''
+              }
+              <a class="btn btn--secondary btn--sm" href="${escapeHtml(sug.url)}" target="_blank" rel="noopener noreferrer">
+                <span>Tester</span>
+                ${renderIcon('external', 13)}
+              </a>
+            </div>
           </div>
         </article>`;
       })
       .join('')}
   </div>`;
+
+  area.querySelectorAll('[data-open-author]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      callbacks.onOpenUserProfile?.(btn.dataset.openAuthor, btn.dataset.authorName);
+    });
+  });
+
+  area.querySelectorAll('[data-edit-sug]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = sorted.find((s) => s.id === btn.dataset.editSug);
+      if (!target) return;
+      openEditPublicationModal(data, { kind: 'lab', record: target }, {
+        onToast: callbacks.onToast,
+        onSaved: async () => {
+          const refreshed = await fetchLabSuggestions(true);
+          renderLabCards(area, refreshed, data, callbacks);
+        }
+      });
+    });
+  });
+
+  area.querySelectorAll('[data-del-sug]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Supprimer cette proposition du Labo ?')) return;
+      try {
+        await deleteLabSuggestion(btn.dataset.delSug);
+        callbacks.onToast('Proposition supprimée.', 'info');
+        const refreshed = await fetchLabSuggestions(true);
+        renderLabCards(area, refreshed, data, callbacks);
+      } catch (err) {
+        callbacks.onToast(err.message, 'error');
+      }
+    });
+  });
 
   area.querySelectorAll('[data-lab-vote]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -568,9 +628,17 @@ export function openDetailDrawer(data, item, callbacks) {
   const myReactions = new Set(getUserItemReactions(item.id));
   const isFav = isItemFavorite(item.id);
 
+  const currentUid = auth.currentUser?.uid || '';
+  const canEditItem =
+    isAdminUser() || (Boolean(currentUid) && item.discoveredByUid === currentUid);
+
   const badges = [];
   if (item.rating) badges.push(`<span class="badge badge--accent">${renderIcon('star', 12)} ${escapeHtml(item.rating)}</span>`);
-  if (item.discoveredBy) badges.push(`<span class="badge">Déniché par ${escapeHtml(item.discoveredBy)}</span>`);
+  if (item.discoveredBy) {
+    badges.push(
+      `<span class="badge">Déniché par <button class="author-link-btn" type="button" data-drawer-author-uid="${escapeHtml(item.discoveredByUid || '')}" data-drawer-author-name="${escapeHtml(item.discoveredBy)}">${escapeHtml(item.discoveredBy)}</button></span>`
+    );
+  }
   if (item.badges?.pricing) badges.push(`<span class="badge">${escapeHtml(item.badges.pricing)}</span>`);
   if (item.badges?.language) badges.push(`<span class="badge">${escapeHtml(item.badges.language)}</span>`);
   if (typeof item.badges?.accountRequired === 'boolean') {
@@ -647,6 +715,14 @@ export function openDetailDrawer(data, item, callbacks) {
         <button id="detail-share-btn" class="icon-btn" type="button" title="Copier le lien partageable">
           ${renderIcon('link', 15)}
         </button>
+        ${
+          canEditItem
+            ? `<button id="detail-edit-pub-btn" class="btn btn--secondary btn--sm" type="button" title="${isAdminUser() ? 'Modifier (Admin : tous les champs)' : 'Modifier mes détails (champs non obligatoires)'}">
+                ${renderIcon('edit', 13)}
+                <span>Modifier</span>
+              </button>`
+            : ''
+        }
       </div>
 
       <!-- Bloc Notation 5★ + Réactions rapides -->
@@ -734,6 +810,21 @@ export function openDetailDrawer(data, item, callbacks) {
   });
 
   drawerContent.querySelector('#detail-close-btn')?.addEventListener('click', callbacks.onClose);
+
+  drawerContent.querySelector('[data-drawer-author-name]')?.addEventListener('click', (e) => {
+    const b = e.currentTarget;
+    callbacks.onOpenUserProfile?.(b.dataset.drawerAuthorUid, b.dataset.drawerAuthorName);
+  });
+
+  drawerContent.querySelector('#detail-edit-pub-btn')?.addEventListener('click', () => {
+    openEditPublicationModal(data, { kind: 'catalog', record: item }, {
+      onToast: callbacks.onToast,
+      onSaved: () => {
+        callbacks.onRefreshApp?.();
+        openDetailDrawer(data, item, callbacks);
+      }
+    });
+  });
 
   // Signal fort pour l'algorithme local : clic sur Ouvrir la pépite
   drawerContent.querySelector('#detail-visit-link')?.addEventListener('click', () => {
@@ -986,4 +1077,485 @@ export function openSuggestModal(data, callbacks) {
   overlay.onclick = (e) => {
     if (e.target === overlay) overlay.hidden = true;
   };
+}
+
+/* ==========================================================================
+   MODALE D'ÉDITION D'UNE PUBLICATION :
+   - Auteur : uniquement les champs NON obligatoires (les obligatoires sont verrouillés 🔒)
+   - Admin (nigan.midi@gmail.com) : TOUS les champs (obligatoires + non obligatoires)
+   ========================================================================== */
+
+export function openEditPublicationModal(data, { kind, record }, callbacks) {
+  const admin = isAdminUser();
+  const uid = auth.currentUser?.uid || '';
+  const isAuthor =
+    kind === 'lab' ? record.authorUid === uid : record.discoveredByUid === uid;
+
+  if (!admin && !isAuthor) {
+    callbacks.onToast?.('Vous ne pouvez modifier que vos propres publications.', 'error');
+    return;
+  }
+
+  const overlay = document.getElementById('suggest-modal-overlay');
+  const modal = document.getElementById('suggest-modal');
+  const selectedCat = getCategoryById(data, record.categoryId) || data.categories[0];
+  const lockAttr = admin ? '' : 'disabled';
+  const lockClass = admin ? '' : 'field-locked';
+
+  modal.innerHTML = `
+    <button id="editpub-close-btn" class="icon-btn icon-btn--ghost detail-close" type="button" aria-label="Fermer">
+      ${renderIcon('close', 18)}
+    </button>
+    <div class="catalog-kicker">${admin ? 'Édition Administrateur (Tous droits)' : 'Modifier ma publication'}</div>
+    <h2 class="detail-title" style="font-size:30px; margin-bottom:4px;">${escapeHtml(record.title)}</h2>
+    <p class="detail-tagline" style="font-size:13px; margin-bottom:16px;">
+      ${
+        admin
+          ? 'En tant qu’administrateur, vous pouvez modifier tous les champs.'
+          : 'Les champs obligatoires (lien, titre, catégorie, accroche) sont verrouillés 🔒. Vous pouvez librement enrichir tous les détails complémentaires.'
+      }
+    </p>
+
+    <form id="editpub-form">
+      <div class="field">
+        <label for="ep-url">Lien de la pépite ${admin ? '*' : '🔒'}</label>
+        <input id="ep-url" class="${lockClass}" name="url" type="url" required value="${escapeHtml(record.url || '')}" ${lockAttr} />
+      </div>
+
+      <div class="editor-grid-2" style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="field">
+          <label for="ep-title">Titre ${admin ? '*' : '🔒'}</label>
+          <input id="ep-title" class="${lockClass}" name="title" type="text" required value="${escapeHtml(record.title || '')}" ${lockAttr} />
+        </div>
+        <div class="field">
+          <label for="ep-cat">Catégorie ${admin ? '' : '🔒'}</label>
+          <select id="ep-cat" class="${lockClass}" name="categoryId" ${lockAttr}>
+            ${data.categories.map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === record.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="ep-tagline">Accroche principale ${admin ? '*' : '🔒'}</label>
+        <input id="ep-tagline" class="${lockClass}" name="tagline" type="text" required value="${escapeHtml(record.tagline || '')}" ${lockAttr} />
+      </div>
+
+      <hr style="border:0; border-top:1px solid var(--border-subtle); margin:16px 0;" />
+
+      <div class="field">
+        <label for="ep-desc">Description complémentaire (optionnel)</label>
+        <textarea id="ep-desc" name="description" rows="3">${escapeHtml(record.description || '')}</textarea>
+      </div>
+
+      <div class="editor-grid-2" style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="field">
+          <label for="ep-subcat">Sous-catégorie (optionnel)</label>
+          <select id="ep-subcat" name="subcategoryId">
+            <option value="">Aucune</option>
+            ${(selectedCat?.subcategories || []).map((s) => `<option value="${escapeHtml(s.id)}" ${s.id === record.subcategoryId ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="ep-tags">Tags (séparés par des virgules)</label>
+          <input id="ep-tags" name="tags" type="text" value="${escapeHtml((record.tags || []).join(', '))}" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="ep-image">URL d'image d'aperçu (optionnel)</label>
+        <input id="ep-image" name="image" type="text" value="${escapeHtml(record.image || '')}" />
+      </div>
+
+      <div class="editor-grid-2" style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="field">
+          <label for="ep-pricing">Tarif (Gratuit / Freemium...)</label>
+          <input id="ep-pricing" name="pricing" type="text" value="${escapeHtml(record.badges?.pricing || 'Gratuit')}" />
+        </div>
+        <div class="field">
+          <label for="ep-lang">Langue (FR, EN...)</label>
+          <input id="ep-lang" name="language" type="text" value="${escapeHtml(record.badges?.language || 'FR / EN')}" />
+        </div>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <label class="mood-pill" style="cursor:pointer;">
+          <input id="ep-account" type="checkbox" ${record.badges?.accountRequired ? 'checked' : ''} style="accent-color:var(--accent);" />
+          <span>Compte requis</span>
+        </label>
+        <label class="mood-pill" style="cursor:pointer;">
+          <input id="ep-mobile" type="checkbox" ${record.badges?.mobileFriendly !== false ? 'checked' : ''} style="accent-color:var(--accent);" />
+          <span>Mobile OK</span>
+        </label>
+      </div>
+
+      <div class="field">
+        <label>Humeurs correspondantes</label>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px;">
+          ${data.moods
+            .map(
+              (m) => `<label class="mood-pill" style="cursor:pointer;">
+                <input type="checkbox" name="mood" value="${escapeHtml(m.id)}" ${(record.moods || []).includes(m.id) ? 'checked' : ''} style="accent-color:var(--accent);" />
+                <span>${escapeHtml(m.label)}</span>
+              </label>`
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <button id="ep-submit-btn" class="btn btn--primary" type="submit" style="width:100%; margin-top:10px;">
+        Enregistrer les modifications
+      </button>
+    </form>
+  `;
+
+  overlay.hidden = false;
+
+  modal.querySelector('#editpub-close-btn')?.addEventListener('click', () => {
+    overlay.hidden = true;
+  });
+
+  modal.querySelector('#ep-cat')?.addEventListener('change', (e) => {
+    const cat = getCategoryById(data, e.target.value);
+    const subSel = modal.querySelector('#ep-subcat');
+    if (subSel) {
+      subSel.innerHTML = `<option value="">Aucune</option>${(cat?.subcategories || [])
+        .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`)
+        .join('')}`;
+    }
+  });
+
+  modal.querySelector('#editpub-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submitBtn = modal.querySelector('#ep-submit-btn');
+    submitBtn.disabled = true;
+
+    const tags = modal
+      .querySelector('#ep-tags')
+      .value.split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const moods = [...modal.querySelectorAll('input[name="mood"]:checked')].map((el) => el.value);
+    const badges = {
+      pricing: modal.querySelector('#ep-pricing').value.trim(),
+      language: modal.querySelector('#ep-lang').value.trim(),
+      accountRequired: modal.querySelector('#ep-account').checked,
+      mobileFriendly: modal.querySelector('#ep-mobile').checked
+    };
+
+    const changes = {
+      subcategoryId: modal.querySelector('#ep-subcat').value,
+      description: modal.querySelector('#ep-desc').value.trim(),
+      tags,
+      moods,
+      image: modal.querySelector('#ep-image').value.trim(),
+      badges
+    };
+
+    if (admin) {
+      changes.url = modal.querySelector('#ep-url').value.trim();
+      changes.title = modal.querySelector('#ep-title').value.trim();
+      changes.categoryId = modal.querySelector('#ep-cat').value;
+      changes.tagline = modal.querySelector('#ep-tagline').value.trim();
+    }
+
+    try {
+      if (kind === 'lab') {
+        await updateLabSuggestion(record.id, changes);
+      } else {
+        // Mise à jour locale de l'objet catalogue
+        Object.assign(record, changes);
+        if (admin) {
+          await saveCloudCatalog(data);
+        } else {
+          await saveAuthorCatalogOptionalFields(record, changes);
+        }
+      }
+      overlay.hidden = true;
+      callbacks.onToast?.('Modifications enregistrées !', 'success');
+      await callbacks.onSaved?.();
+    } catch (err) {
+      callbacks.onToast?.(err.message, 'error');
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  overlay.onclick = (e) => {
+    if (e.target === overlay) overlay.hidden = true;
+  };
+}
+
+/* ==========================================================================
+   ANNUAIRE DES MEMBRES & PROFIL UTILISATEUR (PUBLICATIONS + SUPPRESSION COMPTE)
+   ========================================================================== */
+
+function getInitials(name) {
+  const s = String(name || 'M').trim();
+  const parts = s.split(/\s+/);
+  return parts.length >= 2
+    ? (parts[0][0] + parts[1][0]).toUpperCase()
+    : s.slice(0, 2).toUpperCase();
+}
+
+export async function renderMembersView(container, data, state, callbacks) {
+  stopHeroRotation();
+  container.innerHTML = `<section class="catalog-view">
+    <header class="catalog-header">
+      <div class="catalog-kicker">Communauté</div>
+      <h1 class="catalog-title">Membres</h1>
+      <p class="catalog-desc">Sélectionnez un utilisateur pour voir son profil et toutes les pépites qu'il a publiées.</p>
+    </header>
+    <div style="margin-bottom:22px; max-width:380px;">
+      <input id="members-search-inp" type="search" placeholder="Rechercher un membre..." style="width:100%; padding:10px 14px; border-radius:var(--radius-sm); background:var(--bg-surface); border:1px solid var(--border-medium);" />
+    </div>
+    <div id="members-list-area"><div class="empty-state">Chargement des membres...</div></div>
+  </section>`;
+
+  const area = container.querySelector('#members-list-area');
+  const searchInp = container.querySelector('#members-search-inp');
+
+  const [profiles, labList] = await Promise.all([
+    fetchAllProfiles(true),
+    fetchLabSuggestions(false).catch(() => [])
+  ]);
+
+  // Fusionne les profils Firestore avec d'éventuels auteurs référencés dans le catalogue ou Le Labo
+  const memberMap = new Map();
+  for (const p of profiles) {
+    memberMap.set(p.uid, {
+      uid: p.uid,
+      displayName: p.displayName || 'Membre',
+      email: p.email || '',
+      bio: p.bio || '',
+      isAdmin: Boolean(p.isAdmin)
+    });
+  }
+  for (const sug of labList) {
+    if (sug.authorUid && !memberMap.has(sug.authorUid)) {
+      memberMap.set(sug.authorUid, {
+        uid: sug.authorUid,
+        displayName: sug.authorName || 'Ami',
+        email: '',
+        bio: ''
+      });
+    }
+  }
+  for (const item of getPublishedItems(data)) {
+    if (item.discoveredBy) {
+      const key = item.discoveredByUid || `name:${item.discoveredBy}`;
+      if (!memberMap.has(key)) {
+        memberMap.set(key, {
+          uid: item.discoveredByUid || '',
+          displayName: item.discoveredBy,
+          email: '',
+          bio: ''
+        });
+      }
+    }
+  }
+
+  const allMembers = [...memberMap.values()];
+  const admin = isAdminUser();
+
+  function drawList(q = '') {
+    const queryLower = q.trim().toLowerCase();
+    const filtered = allMembers.filter((m) => {
+      if (!queryLower) return true;
+      return (
+        m.displayName.toLowerCase().includes(queryLower) ||
+        (admin && m.email.toLowerCase().includes(queryLower))
+      );
+    });
+
+    if (filtered.length === 0) {
+      area.innerHTML = `<div class="empty-state">Aucun membre trouvé.</div>`;
+      return;
+    }
+
+    area.innerHTML = `<div class="members-grid">
+      ${filtered
+        .map((m) => {
+          const catCount = getPublishedItems(data).filter(
+            (i) =>
+              (m.uid && i.discoveredByUid === m.uid) ||
+              i.discoveredBy?.toLowerCase() === m.displayName.toLowerCase()
+          ).length;
+          const labCount = m.uid
+            ? labList.filter((s) => s.authorUid === m.uid).length
+            : 0;
+
+          return `<button class="member-card" type="button" data-member-uid="${escapeHtml(m.uid)}" data-member-name="${escapeHtml(m.displayName)}">
+            <span class="member-avatar-lg">${escapeHtml(getInitials(m.displayName))}</span>
+            <span style="min-width:0; flex:1;">
+              <span style="display:block; font-size:15px; font-weight:600; color:var(--text-primary);">
+                ${escapeHtml(m.displayName)} ${m.isAdmin ? '<span class="badge badge--accent" style="font-size:10px; padding:1px 7px;">Admin</span>' : ''}
+              </span>
+              ${admin && m.email ? `<span style="display:block; font-size:11.5px; color:var(--text-muted);">${escapeHtml(m.email)}</span>` : ''}
+              <span style="display:block; font-size:12px; color:var(--text-secondary); margin-top:3px;">
+                ${catCount} pépite${catCount > 1 ? 's' : ''} officielle${catCount > 1 ? 's' : ''} · ${labCount} dans Le Labo
+              </span>
+            </span>
+          </button>`;
+        })
+        .join('')}
+    </div>`;
+
+    area.querySelectorAll('[data-member-name]').forEach((card) => {
+      card.addEventListener('click', () => {
+        callbacks.onOpenUserProfile(card.dataset.memberUid, card.dataset.memberName);
+      });
+    });
+  }
+
+  searchInp?.addEventListener('input', () => drawList(searchInp.value));
+  drawList('');
+}
+
+export async function renderUserProfileView(container, data, state, callbacks) {
+  stopHeroRotation();
+  const targetUid = state.profileUid || '';
+  const fallbackName = state.profileName || 'Membre';
+
+  container.innerHTML = `<section class="catalog-view"><div class="empty-state">Chargement du profil...</div></section>`;
+
+  const [profileDoc, labList] = await Promise.all([
+    targetUid ? fetchUserProfile(targetUid) : Promise.resolve(null),
+    fetchLabSuggestions(true).catch(() => [])
+  ]);
+
+  const displayName = profileDoc?.displayName || fallbackName;
+  const bio = profileDoc?.bio || '';
+  const email = profileDoc?.email || '';
+  const currentUid = auth.currentUser?.uid || '';
+  const admin = isAdminUser();
+  const isSelf = Boolean(targetUid && currentUid === targetUid);
+  const canEditProfile = isSelf || (admin && Boolean(targetUid));
+  const canDeleteAccount =
+    Boolean(targetUid) &&
+    ((admin && !isSelf) || (isSelf && !admin));
+
+  const publishedCatalogItems = getPublishedItems(data).filter(
+    (item) =>
+      (targetUid && item.discoveredByUid === targetUid) ||
+      (item.discoveredBy && item.discoveredBy.toLowerCase() === displayName.toLowerCase())
+  );
+
+  const userLabItems = targetUid
+    ? labList.filter((s) => s.authorUid === targetUid)
+    : labList.filter((s) => (s.authorName || '').toLowerCase() === displayName.toLowerCase());
+
+  container.innerHTML = `<section class="catalog-view">
+    <div style="margin-bottom:16px;">
+      <button id="profile-back-members" class="btn btn--ghost btn--sm" type="button">
+        ${renderIcon('chevronLeft', 14)}
+        <span>Tous les membres</span>
+      </button>
+    </div>
+
+    <div class="profile-hero-card">
+      <div class="profile-hero-main">
+        <span class="profile-avatar-xl">${escapeHtml(getInitials(displayName))}</span>
+        <div>
+          <div class="catalog-kicker">Profil membre</div>
+          <h1 class="catalog-title" style="font-size:38px; margin-bottom:4px;">${escapeHtml(displayName)}</h1>
+          ${(admin || isSelf) && email ? `<div style="font-size:12.5px; color:var(--text-muted); margin-bottom:6px;">${escapeHtml(email)}</div>` : ''}
+          <p style="margin:0; font-size:14px; color:var(--text-secondary); max-width:520px;">
+            ${escapeHtml(bio || "Aucune bio renseignée pour l'instant.")}
+          </p>
+        </div>
+      </div>
+
+      <div style="display:flex; flex-wrap:wrap; gap:10px;">
+        ${
+          canEditProfile
+            ? `<button id="profile-edit-btn" class="btn btn--secondary btn--sm" type="button">
+                ${renderIcon('edit', 13)}
+                <span>Modifier le profil</span>
+              </button>`
+            : ''
+        }
+        ${
+          canDeleteAccount
+            ? `<button id="profile-delete-account-btn" class="btn btn--sm" type="button" style="background:rgba(248,113,113,0.14); border:1px solid rgba(248,113,113,0.4); color:#fecaca;">
+                ${renderIcon('trash', 13)}
+                <span>${admin && !isSelf ? 'Supprimer ce compte' : 'Supprimer mon compte'}</span>
+              </button>`
+            : ''
+        }
+      </div>
+    </div>
+
+    <div style="margin-bottom:38px;">
+      <h2 class="row-title" style="margin-bottom:14px;">
+        Pépites publiées au catalogue (${publishedCatalogItems.length})
+      </h2>
+      ${
+        publishedCatalogItems.length > 0
+          ? `<div class="catalog-grid">
+              ${publishedCatalogItems
+                .map((item) => {
+                  const cat = getCategoryById(data, item.categoryId);
+                  return renderCardHtml(item, { ...cat, cardFormat: '16:9' }, state);
+                })
+                .join('')}
+            </div>`
+          : `<div class="empty-state" style="padding:28px;">Aucune pépite promue dans le catalogue officiel pour le moment.</div>`
+      }
+    </div>
+
+    <div>
+      <h2 class="row-title" style="margin-bottom:14px;">
+        Propositions dans Le Labo (${userLabItems.length})
+      </h2>
+      <div id="profile-lab-area"></div>
+    </div>
+  </section>`;
+
+  const labArea = container.querySelector('#profile-lab-area');
+  if (userLabItems.length === 0) {
+    labArea.innerHTML = `<div class="empty-state" style="padding:28px;">Aucune proposition en cours dans Le Labo.</div>`;
+  } else {
+    renderLabCards(labArea, userLabItems, data, {
+      ...callbacks,
+      onOpenUserProfile: callbacks.onOpenUserProfile
+    });
+  }
+
+  container.querySelector('#profile-back-members')?.addEventListener('click', () => {
+    callbacks.onNavigateMembers();
+  });
+
+  container.querySelectorAll('[data-open-item]').forEach((card) => {
+    card.addEventListener('click', () => callbacks.onOpenItem(card.dataset.openItem));
+  });
+
+  container.querySelector('#profile-edit-btn')?.addEventListener('click', async () => {
+    const nextName = prompt('Pseudo affiché :', displayName);
+    if (nextName === null) return;
+    const nextBio = prompt('Courte bio (optionnelle) :', bio);
+    if (nextBio === null) return;
+    try {
+      await updateMemberProfile(targetUid, { displayName: nextName, bio: nextBio });
+      state.profileName = nextName.trim() || displayName;
+      callbacks.onToast('Profil mis à jour !', 'success');
+      renderUserProfileView(container, data, state, callbacks);
+    } catch (err) {
+      callbacks.onToast(err.message, 'error');
+    }
+  });
+
+  container.querySelector('#profile-delete-account-btn')?.addEventListener('click', async () => {
+    const msg =
+      admin && !isSelf
+        ? `Supprimer définitivement le compte de « ${displayName} » ? Son profil et ses propositions du Labo seront supprimés, et son accès sera immédiatement révoqué.`
+        : 'Supprimer définitivement votre compte Les Inlogiques et vos propositions en cours ?';
+    if (!confirm(msg)) return;
+    try {
+      await deleteMemberAccount(targetUid, { removeLabSuggestions: true });
+      callbacks.onToast(`Le compte de « ${displayName} » a été supprimé.`, 'info');
+      callbacks.onNavigateMembers();
+    } catch (err) {
+      callbacks.onToast(err.message, 'error');
+    }
+  });
 }
