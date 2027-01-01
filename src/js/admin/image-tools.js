@@ -105,6 +105,14 @@ export async function processDroppedImage(file, baseSlug, maxWidth = 1400, quali
     );
   });
 
+  // Aperçu WebP compact (max 720px) permettant la publication Cloud immédiate si aucun dossier local n'est lié
+  const cloudScale = img.width > 720 ? 720 / img.width : 1;
+  const cloudCanvas = document.createElement('canvas');
+  cloudCanvas.width = Math.max(1, Math.round(img.width * cloudScale));
+  cloudCanvas.height = Math.max(1, Math.round(img.height * cloudScale));
+  cloudCanvas.getContext('2d').drawImage(img, 0, 0, cloudCanvas.width, cloudCanvas.height);
+  const compactDataUrl = cloudCanvas.toDataURL('image/webp', 0.72);
+
   const uniqueSuffix = Date.now().toString(36).slice(-4);
   const filename = `${slugify(baseSlug)}-${uniqueSuffix}.webp`;
   const relativePath = `assets/images/${filename}`;
@@ -115,6 +123,7 @@ export async function processDroppedImage(file, baseSlug, maxWidth = 1400, quali
     filename,
     relativePath,
     previewUrl,
+    compactDataUrl,
     accentColor,
     width: targetW,
     height: targetH

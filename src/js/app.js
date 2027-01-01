@@ -1,17 +1,19 @@
 /**
- * Point d'entrée du site public v2 — Les Inlogiques
- * - Split-View à droite
- * - Algorithme de recommandation local (100 % localStorage)
- * - Firestore ultra-économe (1 doc meta/stats + Ma Liste + Le Labo)
+ * Point d'entrée unique — Les Inlogiques
+ * - Mode Visiteur (Split-View à droite, algorithme local, Ma Liste, Le Labo, notes 5★)
+ * - Mode Éditeur intégré (déverrouillé uniquement lorsque nigan.midi@gmail.com est connecté)
  */
 
 import '../styles/main.css';
 import '../styles/components.css';
+import '../styles/admin.css';
 
+import { renderIcon } from './icons.js';
 import {
   applyDynamicAccent,
   getPublishedItems,
-  loadContentData
+  loadContentData,
+  normalizeData
 } from './content.js';
 import { initSidebarControls, renderSidebar } from './navigation.js';
 import {
@@ -22,15 +24,27 @@ import {
   renderHomeView,
   renderLabView,
   renderMoodView,
-  renderMyListView
+  renderMyListView,
+  stopHeroRotation
 } from './ui.js';
 import { initSearchPalette } from './search.js';
 import { initAuthUI, subscribeAuthState } from './auth.js';
 import { resetRecommendationProfile } from './recommender.js';
-import { fetchGlobalStatsOnce, syncUserAccountDoc } from './social.js';
+import {
+  fetchCloudCatalogOnce,
+  fetchGlobalStatsOnce,
+  isAdminUser,
+  syncUserAccountDoc
+} from './social.js';
+import {
+  enterEditorMode,
+  exitEditorMode,
+  initEditorModule
+} from './editor.js';
 
 const state = {
   data: null,
+  editorMode: false,
   view: 'home', // 'home' | 'category' | 'mood' | 'mylist' | 'lab'
   activeCategoryId: null,
   activeSubcategoryId: null,
@@ -54,8 +68,52 @@ function showToast(message, type = 'info') {
   setTimeout(() => el.remove(), 3600);
 }
 
+function renderAdminModeBar() {
+  const bar = document.getElementById('admin-mode-bar');
+  if (!bar) return;
+
+  if (!isAdminUser()) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+
+  bar.hidden = false;
+  bar.innerHTML = `
+    <button id="sidebar-editor-toggle" class="admin-mode-toggle-btn ${state.editorMode ? 'is-active' : ''}" type="button">
+      <span style="display:inline-flex; align-items:center; gap:8px;">
+        ${renderIcon('edit', 14)}
+        <span>${state.editorMode ? 'Mode Éditeur actif' : 'Passer en Mode Éditeur'}</span>
+      </span>
+      <span style="font-size:11px; opacity:0.75;">${state.editorMode ? 'Quitter' : 'ON'}</span>
+    </button>
+  `;
+
+  bar.querySelector('#sidebar-editor-toggle')?.addEventListener('click', toggleEditorMode);
+}
+
+function toggleEditorMode() {
+  if (!isAdminUser()) return;
+  state.editorMode = !state.editorMode;
+
+  if (state.editorMode) {
+    stopHeroRotation();
+    state.openItemSlug = null;
+    closeDetailDrawer();
+    enterEditorMode();
+    showToast('Mode Éditeur activé (double-clic pour éditer, Drag & Drop actif, Ctrl+S pour sauvegarder).', 'success');
+  } else {
+    exitEditorMode();
+    renderApp();
+    showToast('Retour en vue visiteur.', 'info');
+  }
+
+  renderAdminModeBar();
+  authUi?.refreshFooter?.();
+}
+
 function renderApp() {
-  if (!state.data) return;
+  if (!state.data || state.editorMode) return;
   const mainEl = document.getElementById('main-content');
 
   renderSidebar(state.data, state, callbacks);
@@ -74,7 +132,7 @@ function renderApp() {
 }
 
 function openItemBySlug(slug, updateHash = true) {
-  if (!state.data) return;
+  if (!state.data || state.editorMode) return;
   const item = getPublishedItems(state.data).find((i) => i.slug === slug);
   if (!item) {
     showToast('Cette pépite est introuvable ou a été retirée.', 'error');
@@ -105,6 +163,7 @@ function handleCloseDrawer() {
 }
 
 function syncFromHash() {
+  if (state.editorMode) return;
   const match = window.location.hash.match(/^#\/item\/(.+)$/);
   if (match) {
     const slug = decodeURIComponent(match[1]);
@@ -117,6 +176,7 @@ function syncFromHash() {
 
 const callbacks = {
   onNavigateHome() {
+    if (state.editorMode) return;
     state.view = 'home';
     state.activeCategoryId = null;
     state.activeSubcategoryId = null;
@@ -191,10 +251,37 @@ const callbacks = {
 };
 
 async function bootstrap() {
+  // Empêche le bouton logo de naviguer pendant qu'on édite le nom/slogan au double-clic
+  document.getElementById('brand-home-btn')?.addEventListener(
+    'click',
+    (e) => {
+      if (
+        state.editorMode ||
+        e.target.getAttribute?.('contenteditable') === 'true'
+      ) {
+        e.stopImmediatePropagation();
+      }
+    },
+    true
+  );
+
   initSidebarControls(state, callbacks);
-  initSearchPalette(() => state.data, (slug) => openItemBySlug(slug, true));
+  initSearchPalette(() => state.data, (slug) => {
+    if (state.editorMode) toggleEditorMode();
+    openItemBySlug(slug, true);
+  });
+
+  await initEditorModule({
+    getData: () => state.data,
+    setData: (next) => {
+      state.data = next;
+    },
+    onToast: showToast
+  });
 
   authUi = initAuthUI(showToast, {
+    isEditorActive: () => state.editorMode,
+    onToggleEditor: toggleEditorMode,
     onResetRecommendations: () => {
       resetRecommendationProfile();
       showToast('Ton profil local de recommandation a été réinitialisé.', 'success');
@@ -203,7 +290,7 @@ async function bootstrap() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.openItemSlug) {
+    if (e.key === 'Escape' && !state.editorMode && state.openItemSlug) {
       handleCloseDrawer();
     }
   });
@@ -217,19 +304,39 @@ async function bootstrap() {
     renderApp();
     syncFromHash();
 
-    // Chargement asynchrone ultra-économe du document unique meta/stats (avec cache local 10 min)
-    fetchGlobalStatsOnce(false).then(() => {
-      if (state.view !== 'lab') renderApp();
-      if (state.openItemSlug) openItemBySlug(state.openItemSlug, false);
+    // Charge les modifications publiées sur le Cloud par l'admin (meta/catalog, cache 5 min)
+    fetchCloudCatalogOnce(false).then((cloudCatalog) => {
+      if (cloudCatalog && !state.editorMode) {
+        state.data = normalizeData(cloudCatalog);
+        document.title = `${state.data.site.name} — ${state.data.site.slogan}`;
+        if (state.view !== 'lab') renderApp();
+        if (state.openItemSlug) openItemBySlug(state.openItemSlug, false);
+      }
     });
 
-    // Synchronisation de Ma Liste & des votes lors de la connexion d'un compte e-mail
+    // Charge le document unique meta/stats (notes 5★ + réactions, cache 10 min)
+    fetchGlobalStatsOnce(false).then(() => {
+      if (!state.editorMode && state.view !== 'lab') renderApp();
+      if (!state.editorMode && state.openItemSlug) openItemBySlug(state.openItemSlug, false);
+    });
+
+    // Réagit aux connexions / déconnexions (affiche le Mode Éditeur uniquement pour nigan.midi@gmail.com)
     subscribeAuthState(async (user) => {
+      if (!isAdminUser(user) && state.editorMode) {
+        state.editorMode = false;
+        exitEditorMode();
+        renderApp();
+      }
+      renderAdminModeBar();
+      authUi?.refreshFooter?.();
+
       if (user && !user.isAnonymous && state.data) {
         await syncUserAccountDoc(user, state.data.items);
-        renderSidebar(state.data, state, callbacks);
-        if (state.view === 'mylist' || state.view === 'lab') renderApp();
-        if (state.openItemSlug) openItemBySlug(state.openItemSlug, false);
+        if (!state.editorMode) {
+          renderSidebar(state.data, state, callbacks);
+          if (state.view === 'mylist' || state.view === 'lab') renderApp();
+          if (state.openItemSlug) openItemBySlug(state.openItemSlug, false);
+        }
       }
     });
   } catch (err) {

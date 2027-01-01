@@ -42,7 +42,8 @@
           </div>
         </div>
 
-        <nav class="sidebar-scroll" aria-label="Explorer les pépites">
+        <!-- Navigation normale (Mode Visiteur) -->
+        <nav id="sidebar-normal-nav" class="sidebar-scroll" aria-label="Explorer les pépites">
           <div class="sidebar-group">
             <button id="nav-home" class="nav-item is-active" type="button">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
@@ -83,6 +84,65 @@
           </div>
         </nav>
 
+        <!-- Navigation Mode Éditeur (affichée uniquement quand nigan.midi@gmail.com active le Mode Éditeur) -->
+        <nav id="sidebar-editor-nav" class="sidebar-scroll" hidden aria-label="Mode Éditeur">
+          <div class="sidebar-group">
+            <button id="admin-new-item-btn" class="nav-item nav-item--surprise" type="button" style="margin-bottom:6px;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+              <span>Nouvelle pépite</span>
+            </button>
+
+            <button id="admin-nav-home" class="nav-item is-active" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              <span>Vue globale (Accueil)</span>
+            </button>
+
+            <button id="admin-nav-drafts" class="nav-item" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+              <span>Brouillons</span>
+              <span id="admin-drafts-count" class="nav-item-count">0</span>
+            </button>
+
+            <button id="admin-nav-lab" class="nav-item" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/></svg>
+              <span>Le Labo (Modération)</span>
+              <span id="admin-lab-count" class="nav-item-count">…</span>
+            </button>
+          </div>
+
+          <div class="sidebar-group">
+            <div class="sidebar-section-label">
+              <span>Catégories (Drag &amp; Drop)</span>
+              <button id="admin-add-cat-btn" class="admin-mini-add" type="button" title="Ajouter une catégorie">+</button>
+            </div>
+            <div id="admin-sidebar-categories"></div>
+          </div>
+
+          <div class="sidebar-group">
+            <div class="sidebar-section-label">
+              <span>Humeurs</span>
+              <button id="admin-add-mood-btn" class="admin-mini-add" type="button" title="Ajouter une humeur">+</button>
+            </div>
+            <div id="admin-sidebar-moods" class="mood-pills"></div>
+          </div>
+
+          <div class="admin-fs-card">
+            <div class="admin-fs-header">
+              <span>Sauvegarde</span>
+              <span id="dirty-indicator" class="dirty-dot" hidden>● Modifié</span>
+            </div>
+            <div id="fs-status-text" class="admin-fs-status">Cloud prêt · Dossier local optionnel</div>
+            <div class="admin-fs-actions">
+              <button id="admin-save-btn" class="btn btn--primary btn--sm" type="button">Sauvegarder (Ctrl+S)</button>
+              <button id="fs-reconnect-btn" class="btn btn--secondary btn--sm" type="button" hidden>Reconnecter dossier 1-clic</button>
+              <button id="fs-pick-btn" class="btn btn--secondary btn--sm" type="button">Lier dossier local</button>
+            </div>
+          </div>
+        </nav>
+
+        <!-- Bouton rapide Mode Éditeur (visible UNIQUEMENT pour nigan.midi@gmail.com) -->
+        <div id="admin-mode-bar" class="admin-mode-bar" hidden></div>
+
         <!-- Bloc profil utilisateur en bas de sidebar (Firebase Auth) -->
         <div id="sidebar-auth-footer" class="sidebar-footer"></div>
       </aside>
@@ -95,6 +155,7 @@
         <button id="floating-search-btn" class="icon-btn" type="button" title="Rechercher (Ctrl+K)" aria-label="Rechercher">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         </button>
+        <button id="floating-save-btn" class="btn btn--primary btn--sm" type="button" hidden>Sauvegarder</button>
       </div>
 
       <!-- Zone principale -->
@@ -102,7 +163,7 @@
         <div id="main-content" class="main-content" aria-live="polite"></div>
       </main>
 
-      <!-- Panneau latéral droit en Split-View (détails de la pépite) -->
+      <!-- Panneau latéral droit en Split-View (détails ou édition de la pépite) -->
       <aside id="detail-drawer" class="detail-drawer" aria-label="Fiche détaillée de la pépite">
         <div id="detail-drawer-content" class="detail-drawer-scroll"></div>
       </aside>

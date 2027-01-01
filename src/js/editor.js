@@ -1,20 +1,14 @@
 /**
- * Éditeur immersif local v2 — Les Inlogiques
- * - Même mise en page que le site public (Sidebar gauche + Hero + Rangées en slide + Split-View à droite)
- * - Drag & Drop complet :
- *    • Glisser une carte vers une catégorie / sous-catégorie de la sidebar ou une rangée pour la reclasser
- *    • Glisser une carte sur le Hero pour l'ajouter aux Pépites à la une (+ réordonner les pastilles du Hero)
- *    • Réordonner les catégories & sous-catégories par Drag & Drop dans la sidebar
- *    • Glisser un fichier image depuis le PC directement sur une carte ou sur la fiche à droite (WebP + couleur d'accent auto)
- * - Panneau droit Split-View : fiche normale avec double-clic pour éditer un texte sur place + bouton « Modifier » complet
- * - Modération en 1 clic du Labo (connecté avec nigan.midi@gmail.com) : Promouvoir (avec mention Déniché par) ou Refuser
+ * Mode Éditeur intégré — Les Inlogiques
+ * Déverrouillé exclusivement lorsque l'utilisateur connecté est nigan.midi@gmail.com.
+ * - Même mise en page que le site public (Sidebar + Hero + Rangées en slide + Split-View à droite)
+ * - Drag & Drop complet (cartes -> catégories / rangées / Hero, catégories, sous-catégories, images PC -> cartes / couverture)
+ * - Double-clic sur place pour éditer les textes + mode « Modifier » complet dans le panneau droit
+ * - Modération du Labo en 1 clic (Promouvoir avec « Déniché par » ou Refuser)
+ * - Double sauvegarde : Cloud Firestore (meta/catalog) + Fichiers locaux (File System Access API / Export)
  */
 
-import '../../styles/main.css';
-import '../../styles/components.css';
-import '../../styles/admin.css';
-
-import { renderIcon } from '../icons.js';
+import { renderIcon } from './icons.js';
 import {
   applyDynamicAccent,
   escapeHtml,
@@ -23,19 +17,17 @@ import {
   getEmbedUrl,
   getSimilarItems,
   getSubcategoryById,
-  loadContentData,
   normalizeData,
   resolveAssetUrl
-} from '../content.js';
-import { initAuthUI, subscribeAuthState } from '../auth.js';
-import { sortItemsForUser } from '../recommender.js';
+} from './content.js';
+import { sortItemsForUser } from './recommender.js';
 import {
   deleteLabSuggestion,
   fetchLabSuggestions,
   getGlobalStats,
-  isAdminUser
-} from '../social.js';
-import { ADMIN_EMAIL } from '../firebase.js';
+  isAdminUser,
+  saveCloudCatalog
+} from './social.js';
 import {
   downloadFallbackFiles,
   getStoredDirectoryHandle,
@@ -44,58 +36,51 @@ import {
   readContentJsonFromDisk,
   saveProjectToDisk,
   verifyPermission
-} from './fs-storage.js';
-import { processDroppedImage, slugify } from './image-tools.js';
+} from './admin/fs-storage.js';
+import { processDroppedImage, slugify } from './admin/image-tools.js';
 
 const AVAILABLE_ICONS = ['gamepad', 'globe', 'wrench', 'book', 'play', 'sparkles', 'zap', 'feather', 'compass', 'smile', 'folder'];
 
-const state = {
-  data: null,
+const ed = {
+  active: false,
+  getData: null,
+  setData: null,
+  onToast: null,
   view: 'home', // 'home' | 'category' | 'mood' | 'drafts' | 'lab'
   activeCategoryId: null,
   activeSubcategoryId: null,
   activeMoodId: null,
   heroIndex: 0,
   openCategories: new Set(),
-  // Panneau droit Split-View
   drawerType: null, // null | 'item' | 'category'
   selectedItemId: null,
-  drawerEditMode: false, // false = fiche normale + double-clic sur place ; true = formulaire complet
+  drawerEditMode: false,
   editingCategoryId: null,
-  // Drag payload interne
-  dragPayload: null, // { kind: 'item' | 'category' | 'subcat' | 'hero', ... }
-  // Sauvegarde locale
+  dragPayload: null,
   isDirty: false,
   dirHandle: null,
   storedHandle: null,
-  pendingImages: new Map(),
-  previewObjectUrls: new Map(),
-  // Modération Labo
-  labSuggestions: []
+  pendingImages: new Map(), // relativePath -> Blob
+  previewObjectUrls: new Map(), // relativePath -> objectURL
+  cloudFallbackDataUrls: new Map(), // relativePath -> compact WebP dataURL
+  labSuggestions: [],
+  initializedDom: false
 };
 
-let authUi = null;
-
-function showToast(message, type = 'info') {
-  const container = document.getElementById('toast-container');
-  if (!container) return;
-  const el = document.createElement('div');
-  el.className = `toast toast--${type}`;
-  el.textContent = message;
-  container.appendChild(el);
-  setTimeout(() => el.remove(), 3800);
-}
-
-function resolveAdminImage(src) {
+function resolveEditorImage(src) {
   if (!src) return '';
-  if (state.previewObjectUrls.has(src)) return state.previewObjectUrls.get(src);
+  if (ed.previewObjectUrls.has(src)) return ed.previewObjectUrls.get(src);
   return resolveAssetUrl(src);
 }
 
 function markDirty(dirty = true) {
-  state.isDirty = dirty;
+  ed.isDirty = dirty;
   const dot = document.getElementById('dirty-indicator');
   if (dot) dot.hidden = !dirty;
+}
+
+export function isEditorDirty() {
+  return ed.isDirty;
 }
 
 function moveArrayItem(arr, fromIndex, toIndex) {
@@ -105,118 +90,137 @@ function moveArrayItem(arr, fromIndex, toIndex) {
 }
 
 /* ==========================================================================
-   GESTION DU DOSSIER PROJET & SAUVEGARDE DISQUE
+   SAUVEGARDE (CLOUD FIRESTORE + FICHIERS LOCAUX)
    ========================================================================== */
 
 function updateFsStatusUi() {
   const statusEl = document.getElementById('fs-status-text');
   const reconnectBtn = document.getElementById('fs-reconnect-btn');
   const pickBtn = document.getElementById('fs-pick-btn');
+  if (!statusEl) return;
 
   if (!isFileSystemAccessSupported()) {
-    const isFile = window.location.protocol === 'file:';
-    statusEl.textContent = isFile
-      ? 'Mode fichier direct (file://) : Sauvegarder télécharge content.json, content.js et vos images.'
-      : 'Mode secours (téléchargement JSON/JS/images).';
+    statusEl.textContent = 'Sauvegarde Cloud active + export fichiers locaux (content.json / .js / images).';
     statusEl.classList.remove('is-connected');
-    reconnectBtn.hidden = true;
-    pickBtn.hidden = true;
+    if (reconnectBtn) reconnectBtn.hidden = true;
+    if (pickBtn) {
+      pickBtn.hidden = false;
+      pickBtn.textContent = 'Exporter fichiers locaux';
+    }
     return;
   }
 
-  if (state.dirHandle) {
-    statusEl.textContent = `Connecté : ${state.dirHandle.name}`;
+  if (ed.dirHandle) {
+    statusEl.textContent = `Cloud + Disque connecté : ${ed.dirHandle.name}`;
     statusEl.classList.add('is-connected');
     reconnectBtn.hidden = true;
     pickBtn.textContent = 'Changer de dossier';
-  } else if (state.storedHandle) {
-    statusEl.textContent = `Dossier mémorisé : ${state.storedHandle.name}`;
+  } else if (ed.storedHandle) {
+    statusEl.textContent = `Cloud actif · Dossier mémorisé : ${ed.storedHandle.name}`;
     statusEl.classList.remove('is-connected');
     reconnectBtn.hidden = false;
     pickBtn.textContent = 'Autre dossier';
   } else {
-    statusEl.textContent = 'Connectez le dossier « Les Inlogiques » pour sauvegarder en 1 clic.';
+    statusEl.textContent = 'Cloud actif · Liez le dossier local pour mettre à jour Git en 1 clic.';
     statusEl.classList.remove('is-connected');
     reconnectBtn.hidden = true;
-    pickBtn.textContent = 'Ouvrir dossier projet';
+    pickBtn.textContent = 'Lier dossier local';
   }
 }
 
 async function connectDirectoryHandle(handle) {
   const granted = await verifyPermission(handle, true);
   if (!granted) {
-    showToast("Permission d'accès au dossier refusée.", 'error');
+    ed.onToast("Permission d'accès au dossier refusée.", 'error');
     return;
   }
   try {
     const diskJson = await readContentJsonFromDisk(handle);
-    state.dirHandle = handle;
-    state.data = normalizeData(diskJson);
-    markDirty(false);
+    ed.dirHandle = handle;
+    // Si aucune modification en cours, on charge la version disque ; sinon on garde les modifs prêtes à écrire
+    if (!ed.isDirty) {
+      ed.setData(normalizeData(diskJson));
+    }
     updateFsStatusUi();
-    renderAll();
-    showToast(`Dossier « ${handle.name} » connecté !`, 'success');
+    renderEditorAll();
+    ed.onToast(`Dossier local « ${handle.name} » connecté !`, 'success');
   } catch (err) {
-    showToast(`Dossier invalide (public/data/content.json introuvable) : ${err.message}`, 'error');
+    ed.onToast(`Dossier invalide (public/data/content.json introuvable) : ${err.message}`, 'error');
   }
 }
 
-async function handleSave() {
-  if (!state.data) return;
+export async function handleEditorSave() {
+  if (!ed.active || !isAdminUser()) return;
+  const data = ed.getData();
+  if (!data) return;
 
-  if (!isFileSystemAccessSupported()) {
-    downloadFallbackFiles(state.data, state.pendingImages);
-    markDirty(false);
-    showToast(
-      'Fichiers content.json, content.js (et nouvelles images) téléchargés ! Placez-les dans public/data/ et public/assets/images/.',
-      'info'
-    );
-    return;
-  }
+  let cloudOk = false;
+  let diskOk = false;
 
-  if (!state.dirHandle) {
+  // 1. Écriture sur le disque local si un dossier projet est connecté
+  if (isFileSystemAccessSupported() && ed.dirHandle) {
     try {
-      const handle = await pickProjectDirectory();
-      const granted = await verifyPermission(handle, true);
-      if (!granted) {
-        showToast("Sauvegarde annulée : permission d'écriture refusée.", 'error');
-        return;
+      const res = await saveProjectToDisk(ed.dirHandle, data, ed.pendingImages);
+      if (res?.ok) {
+        diskOk = true;
+        ed.pendingImages.clear();
+        ed.cloudFallbackDataUrls.clear();
       }
-      state.dirHandle = handle;
-      updateFsStatusUi();
     } catch (err) {
-      if (err?.name !== 'AbortError') showToast(err.message, 'error');
-      return;
+      ed.onToast(`Erreur écriture disque : ${err.message}`, 'error');
     }
   }
 
+  // 2. Synchronisation Cloud Firestore (meta/catalog) pour publication immédiate
   try {
-    const result = await saveProjectToDisk(state.dirHandle, state.data, state.pendingImages);
-    if (!result?.ok) throw new Error('Échec de sauvegarde.');
-    const imgCount = result.writtenImages.length;
-    state.pendingImages.clear();
+    const cloudCopy = structuredClone(data);
+    // Si des images déposées n'ont pas encore été écrites sur le dépôt Git public,
+    // on utilise leur miniature WebP compacte dans la copie Cloud pour affichage immédiat partout
+    if (!diskOk && ed.cloudFallbackDataUrls.size > 0) {
+      for (const item of cloudCopy.items) {
+        if (ed.cloudFallbackDataUrls.has(item.image)) {
+          item.image = ed.cloudFallbackDataUrls.get(item.image);
+        }
+        if (Array.isArray(item.gallery)) {
+          item.gallery = item.gallery.map((g) => ed.cloudFallbackDataUrls.get(g) || g);
+        }
+      }
+    }
+    await saveCloudCatalog(cloudCopy);
+    cloudOk = true;
+  } catch {
+    // Firestore peut ne pas encore être initialisé
+  }
+
+  // 3. Si ouvert en file:// hors-ligne sans Cloud ni dossier lié, déclenche l'export fichiers
+  if (!cloudOk && !diskOk) {
+    downloadFallbackFiles(data, ed.pendingImages);
     markDirty(false);
-    showToast(
-      `Sauvegardé sur disque ! content.json + content.js mis à jour${imgCount ? ` + ${imgCount} image(s) WebP` : ''}.`,
-      'success'
-    );
-  } catch (err) {
-    showToast(`Échec de la sauvegarde : ${err.message}`, 'error');
+    ed.onToast('Fichiers content.json, content.js et images exportés !', 'info');
+    return;
+  }
+
+  markDirty(false);
+  if (cloudOk && diskOk) {
+    ed.onToast('Sauvegardé en direct (Cloud Firestore) ET dans les fichiers locaux !', 'success');
+  } else if (diskOk) {
+    ed.onToast('Fichiers locaux (content.json, content.js et images WebP) mis à jour !', 'success');
+  } else if (cloudOk) {
+    ed.onToast('Modifications publiées en direct sur le Cloud !', 'success');
   }
 }
 
 /* ==========================================================================
-   ÉDITION SUR PLACE PAR DOUBLE-CLIC & DROP D'IMAGE PC SUR CARTE / FICHE
+   ÉDITION SUR PLACE AU DOUBLE-CLIC & DROP D'IMAGES PC
    ========================================================================== */
 
 function makeDoubleClickEditable(el, onCommit, multiline = false) {
-  if (!el) return;
+  if (!el || el.dataset.inlineBound === '1') return;
+  el.dataset.inlineBound = '1';
   el.classList.add('editable-inline');
-  if (!el.getAttribute('title')) {
-    el.setAttribute('title', 'Double-cliquer pour modifier sur place');
-  }
 
   el.addEventListener('dblclick', (e) => {
+    if (!ed.active) return;
     e.stopPropagation();
     e.preventDefault();
     if (el.getAttribute('contenteditable') === 'true') return;
@@ -240,9 +244,7 @@ function makeDoubleClickEditable(el, onCommit, multiline = false) {
         return;
       }
       const nextVal = el.textContent.trim();
-      if (nextVal !== initial) {
-        onCommit(nextVal);
-      }
+      if (nextVal !== initial) onCommit(nextVal);
     };
 
     const onBlur = () => finish(false);
@@ -265,8 +267,10 @@ async function applyImageFileToItem(item, file) {
   if (!item || !file || !file.type.startsWith('image/')) return;
   try {
     const processed = await processDroppedImage(file, item.slug || item.title);
-    state.pendingImages.set(processed.relativePath, processed.blob);
-    state.previewObjectUrls.set(processed.relativePath, processed.previewUrl);
+    ed.pendingImages.set(processed.relativePath, processed.blob);
+    ed.previewObjectUrls.set(processed.relativePath, processed.previewUrl);
+    ed.cloudFallbackDataUrls.set(processed.relativePath, processed.compactDataUrl);
+
     item.image = processed.relativePath;
     if (!Array.isArray(item.gallery) || item.gallery.length === 0) {
       item.gallery = [processed.relativePath];
@@ -276,46 +280,47 @@ async function applyImageFileToItem(item, file) {
     item.accentColor = processed.accentColor;
     applyDynamicAccent(processed.accentColor);
     markDirty(true);
-    renderAll();
-    showToast(
-      `Couverture WebP appliquée à « ${item.title} » + couleur d'accent ${processed.accentColor} extraite !`,
+    renderEditorAll();
+    ed.onToast(
+      `Image WebP appliquée à « ${item.title} » + accent ${processed.accentColor} extrait !`,
       'success'
     );
   } catch (err) {
-    showToast(err.message, 'error');
+    ed.onToast(err.message, 'error');
   }
 }
 
 /* ==========================================================================
-   SIDEBAR GAUCHE (IDENTIQUE AU SITE + DRAG & DROP CATÉGORIES & RECLASSEMENT)
+   SIDEBAR MODE ÉDITEUR (DRAG & DROP CATÉGORIES / SOUS-CATÉGORIES / RECLASSEMENT)
    ========================================================================== */
 
-function renderAdminSidebar() {
-  const { data } = state;
+function renderEditorSidebar() {
+  const data = ed.getData();
   if (!data) return;
 
-  const brandName = document.getElementById('admin-brand-name');
-  const brandSlogan = document.getElementById('admin-brand-slogan');
-  brandName.textContent = data.site.name;
-  brandSlogan.textContent = data.site.slogan;
+  const brandName = document.getElementById('brand-name');
+  const brandSlogan = document.getElementById('brand-slogan');
+  if (brandName) brandName.textContent = data.site.name;
+  if (brandSlogan) brandSlogan.textContent = data.site.slogan;
 
-  document.getElementById('admin-nav-home')?.classList.toggle('is-active', state.view === 'home');
-  document.getElementById('admin-nav-drafts')?.classList.toggle('is-active', state.view === 'drafts');
-  document.getElementById('admin-nav-lab')?.classList.toggle('is-active', state.view === 'lab');
+  document.getElementById('admin-nav-home')?.classList.toggle('is-active', ed.view === 'home');
+  document.getElementById('admin-nav-drafts')?.classList.toggle('is-active', ed.view === 'drafts');
+  document.getElementById('admin-nav-lab')?.classList.toggle('is-active', ed.view === 'lab');
 
   const draftsCount = data.items.filter((i) => i.status === 'draft').length;
-  document.getElementById('admin-drafts-count').textContent = String(draftsCount);
+  const draftsEl = document.getElementById('admin-drafts-count');
+  if (draftsEl) draftsEl.textContent = String(draftsCount);
 
   const catsContainer = document.getElementById('admin-sidebar-categories');
   catsContainer.innerHTML = data.categories
     .map((cat, catIdx) => {
       const count = data.items.filter((i) => i.categoryId === cat.id).length;
       const hasSubs = Array.isArray(cat.subcategories) && cat.subcategories.length > 0;
-      const isOpen = state.openCategories.has(cat.id);
+      const isOpen = ed.openCategories.has(cat.id);
       const isActive =
-        state.view === 'category' &&
-        state.activeCategoryId === cat.id &&
-        !state.activeSubcategoryId;
+        ed.view === 'category' &&
+        ed.activeCategoryId === cat.id &&
+        !ed.activeSubcategoryId;
 
       const subsHtml = hasSubs
         ? `<div class="nav-sublist">
@@ -325,9 +330,9 @@ function renderAdminSidebar() {
                   (i) => i.categoryId === cat.id && i.subcategoryId === sub.id
                 ).length;
                 const subActive =
-                  state.view === 'category' &&
-                  state.activeCategoryId === cat.id &&
-                  state.activeSubcategoryId === sub.id;
+                  ed.view === 'category' &&
+                  ed.activeCategoryId === cat.id &&
+                  ed.activeSubcategoryId === sub.id;
                 return `<button
                   class="nav-subitem ${subActive ? 'is-active' : ''}"
                   type="button"
@@ -344,13 +349,9 @@ function renderAdminSidebar() {
           </div>`
         : '';
 
-      return `<div class="nav-cat-block ${isOpen ? 'is-open' : ''}" data-cat-idx="${catIdx}" data-drop-cat="${escapeHtml(cat.id)}">
+      return `<div class="nav-cat-block ${isOpen ? 'is-open' : ''}" data-drop-cat="${escapeHtml(cat.id)}">
         <div class="nav-cat-row" draggable="true" data-drag-cat-idx="${catIdx}">
-          <button
-            class="nav-item ${isActive ? 'is-active' : ''}"
-            type="button"
-            data-cat-select="${escapeHtml(cat.id)}"
-          >
+          <button class="nav-item ${isActive ? 'is-active' : ''}" type="button" data-cat-select="${escapeHtml(cat.id)}">
             ${renderIcon(cat.icon, 16)}
             <span>${escapeHtml(cat.name)}</span>
             <span class="nav-item-count">${count}</span>
@@ -371,11 +372,10 @@ function renderAdminSidebar() {
     })
     .join('');
 
-  // Humeurs
   const moodsEl = document.getElementById('admin-sidebar-moods');
   moodsEl.innerHTML = data.moods
     .map((m) => {
-      const isActive = state.view === 'mood' && state.activeMoodId === m.id;
+      const isActive = ed.view === 'mood' && ed.activeMoodId === m.id;
       return `<button class="mood-pill ${isActive ? 'is-active' : ''}" type="button" data-mood-id="${escapeHtml(m.id)}" title="Clic : filtrer · Double-clic : renommer">
         ${renderIcon(m.icon, 13)}
         <span>${escapeHtml(m.label)}</span>
@@ -383,15 +383,14 @@ function renderAdminSidebar() {
     })
     .join('');
 
-  // Navigation catégorie / sous-catégorie / édition catégorie
   catsContainer.querySelectorAll('[data-cat-select]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const catId = btn.dataset.catSelect;
-      state.openCategories.add(catId);
-      state.view = 'category';
-      state.activeCategoryId = catId;
-      state.activeSubcategoryId = null;
-      renderAll();
+      ed.openCategories.add(catId);
+      ed.view = 'category';
+      ed.activeCategoryId = catId;
+      ed.activeSubcategoryId = null;
+      renderEditorAll();
     });
   });
 
@@ -406,24 +405,23 @@ function renderAdminSidebar() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const id = btn.dataset.catToggle;
-      if (state.openCategories.has(id)) state.openCategories.delete(id);
-      else state.openCategories.add(id);
-      renderAdminSidebar();
+      if (ed.openCategories.has(id)) ed.openCategories.delete(id);
+      else ed.openCategories.add(id);
+      renderEditorSidebar();
     });
   });
 
   catsContainer.querySelectorAll('[data-sub-id]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.view = 'category';
-      state.activeCategoryId = btn.dataset.catId;
-      state.activeSubcategoryId = btn.dataset.subId;
-      renderAll();
+      ed.view = 'category';
+      ed.activeCategoryId = btn.dataset.catId;
+      ed.activeSubcategoryId = btn.dataset.subId;
+      renderEditorAll();
     });
 
-    // Drag & Drop sous-catégories (réordonner OU recevoir une carte de pépite)
     btn.addEventListener('dragstart', (e) => {
       e.stopPropagation();
-      state.dragPayload = {
+      ed.dragPayload = {
         kind: 'subcat',
         catId: btn.dataset.catId,
         fromIdx: Number(btn.dataset.subIdx)
@@ -432,12 +430,12 @@ function renderAdminSidebar() {
     });
     btn.addEventListener('dragend', () => {
       btn.classList.remove('is-dragging');
-      state.dragPayload = null;
+      ed.dragPayload = null;
     });
     btn.addEventListener('dragover', (e) => {
       if (
-        state.dragPayload?.kind === 'item' ||
-        (state.dragPayload?.kind === 'subcat' && state.dragPayload.catId === btn.dataset.catId)
+        ed.dragPayload?.kind === 'item' ||
+        (ed.dragPayload?.kind === 'subcat' && ed.dragPayload.catId === btn.dataset.catId)
       ) {
         e.preventDefault();
         e.stopPropagation();
@@ -449,36 +447,34 @@ function renderAdminSidebar() {
       e.preventDefault();
       e.stopPropagation();
       btn.classList.remove('is-drop-target');
-      if (state.dragPayload?.kind === 'item') {
-        reclassifyItem(state.dragPayload.itemId, btn.dataset.catId, btn.dataset.subId);
+      if (ed.dragPayload?.kind === 'item') {
+        reclassifyItem(ed.dragPayload.itemId, btn.dataset.catId, btn.dataset.subId);
       } else if (
-        state.dragPayload?.kind === 'subcat' &&
-        state.dragPayload.catId === btn.dataset.catId
+        ed.dragPayload?.kind === 'subcat' &&
+        ed.dragPayload.catId === btn.dataset.catId
       ) {
         const cat = getCategoryById(data, btn.dataset.catId);
-        moveArrayItem(cat.subcategories, state.dragPayload.fromIdx, Number(btn.dataset.subIdx));
+        moveArrayItem(cat.subcategories, ed.dragPayload.fromIdx, Number(btn.dataset.subIdx));
         markDirty(true);
-        renderAdminSidebar();
+        renderEditorSidebar();
       }
     });
   });
 
-  // Drag & Drop catégories dans la sidebar (réordonner OU recevoir une carte de pépite)
   catsContainer.querySelectorAll('[data-drag-cat-idx]').forEach((row) => {
     const catIdx = Number(row.dataset.dragCatIdx);
-    const block = row.closest('[data-drop-cat]');
-    const catId = block.dataset.dropCat;
+    const catId = row.closest('[data-drop-cat]').dataset.dropCat;
 
     row.addEventListener('dragstart', () => {
-      state.dragPayload = { kind: 'category', fromIdx: catIdx };
+      ed.dragPayload = { kind: 'category', fromIdx: catIdx };
       row.classList.add('is-dragging');
     });
     row.addEventListener('dragend', () => {
       row.classList.remove('is-dragging');
-      state.dragPayload = null;
+      ed.dragPayload = null;
     });
     row.addEventListener('dragover', (e) => {
-      if (state.dragPayload?.kind === 'category' || state.dragPayload?.kind === 'item') {
+      if (ed.dragPayload?.kind === 'category' || ed.dragPayload?.kind === 'item') {
         e.preventDefault();
         row.classList.add('is-drop-target');
       }
@@ -487,22 +483,21 @@ function renderAdminSidebar() {
     row.addEventListener('drop', (e) => {
       e.preventDefault();
       row.classList.remove('is-drop-target');
-      if (state.dragPayload?.kind === 'category') {
-        moveArrayItem(data.categories, state.dragPayload.fromIdx, catIdx);
+      if (ed.dragPayload?.kind === 'category') {
+        moveArrayItem(data.categories, ed.dragPayload.fromIdx, catIdx);
         markDirty(true);
-        renderAll();
-      } else if (state.dragPayload?.kind === 'item') {
-        reclassifyItem(state.dragPayload.itemId, catId, null);
+        renderEditorAll();
+      } else if (ed.dragPayload?.kind === 'item') {
+        reclassifyItem(ed.dragPayload.itemId, catId, null);
       }
     });
   });
 
-  // Humeurs : clic = filtrer, double-clic = renommer (vide = supprimer)
   moodsEl.querySelectorAll('[data-mood-id]').forEach((pill) => {
     pill.addEventListener('click', () => {
-      state.view = 'mood';
-      state.activeMoodId = pill.dataset.moodId;
-      renderAll();
+      ed.view = 'mood';
+      ed.activeMoodId = pill.dataset.moodId;
+      renderEditorAll();
     });
     pill.addEventListener('dblclick', (e) => {
       e.stopPropagation();
@@ -510,43 +505,38 @@ function renderAdminSidebar() {
       if (!mood) return;
       const next = prompt('Renommer cette humeur (laisser vide pour supprimer) :', mood.label);
       if (next === null) return;
-      if (!next.trim()) {
-        data.moods = data.moods.filter((m) => m.id !== mood.id);
-      } else {
-        mood.label = next.trim();
-      }
+      if (!next.trim()) data.moods = data.moods.filter((m) => m.id !== mood.id);
+      else mood.label = next.trim();
       markDirty(true);
-      renderAll();
+      renderEditorAll();
     });
   });
 }
 
 function reclassifyItem(itemId, targetCatId, targetSubId = null) {
-  const item = state.data.items.find((i) => i.id === itemId);
-  const cat = getCategoryById(state.data, targetCatId);
+  const data = ed.getData();
+  const item = data.items.find((i) => i.id === itemId);
+  const cat = getCategoryById(data, targetCatId);
   if (!item || !cat) return;
   item.categoryId = cat.id;
   item.subcategoryId = targetSubId ?? (cat.subcategories?.[0]?.id || '');
-  state.openCategories.add(cat.id);
+  ed.openCategories.add(cat.id);
   markDirty(true);
-  renderAll();
+  renderEditorAll();
   const sub = getSubcategoryById(cat, item.subcategoryId);
-  showToast(
-    `« ${item.title} » déplacé dans ${cat.name}${sub ? ` / ${sub.name}` : ''}.`,
-    'success'
-  );
+  ed.onToast(`« ${item.title} » déplacé dans ${cat.name}${sub ? ` / ${sub.name}` : ''}.`, 'success');
 }
 
 /* ==========================================================================
-   CARTES DRAGGABLES & ZONE CENTRALE IMMERSIVE (HERO + RANGÉES EN SLIDE)
+   ZONE CENTRALE EN MODE ÉDITEUR (HERO + RANGÉES EN SLIDE + VUES)
    ========================================================================== */
 
-function renderAdminCardHtml(item, category) {
+function renderEditorCardHtml(item, category) {
   const format = category?.cardFormat || '16:9';
   const ratioClass =
     format === '1:1' ? 'card--1-1' : format === '3:4' ? 'card--3-4' : 'card--16-9';
   const sub = getSubcategoryById(category, item.subcategoryId);
-  const isSelected = state.drawerType === 'item' && state.selectedItemId === item.id;
+  const isSelected = ed.drawerType === 'item' && ed.selectedItemId === item.id;
   const isDraft = item.status === 'draft';
 
   return `<button
@@ -556,7 +546,7 @@ function renderAdminCardHtml(item, category) {
     data-admin-card="${escapeHtml(item.id)}"
   >
     <div class="card-media">
-      <img src="${escapeHtml(resolveAdminImage(item.image))}" alt="${escapeHtml(item.title)}" loading="lazy" />
+      <img src="${escapeHtml(resolveEditorImage(item.image))}" alt="${escapeHtml(item.title)}" loading="lazy" />
       ${item.rating ? `<span class="card-rating-pill">${escapeHtml(item.rating)}</span>` : ''}
       ${isDraft ? `<span class="card-draft-pill">Brouillon</span>` : ''}
     </div>
@@ -572,26 +562,22 @@ function renderAdminCardHtml(item, category) {
 }
 
 function bindCardEvents(container) {
+  const data = ed.getData();
   container.querySelectorAll('[data-admin-card]').forEach((card) => {
     const itemId = card.dataset.adminCard;
 
-    card.addEventListener('click', () => {
-      openItemDrawer(itemId, false);
-    });
+    card.addEventListener('click', () => openItemDrawer(itemId, false));
 
-    // Drag interne de la carte (vers une catégorie, une rangée ou le Hero)
     card.addEventListener('dragstart', (e) => {
-      state.dragPayload = { kind: 'item', itemId };
+      ed.dragPayload = { kind: 'item', itemId };
       e.dataTransfer.effectAllowed = 'move';
       card.classList.add('is-dragging');
     });
-
     card.addEventListener('dragend', () => {
       card.classList.remove('is-dragging');
-      state.dragPayload = null;
+      ed.dragPayload = null;
     });
 
-    // Drop direct d'un fichier image depuis le PC sur la carte !
     card.addEventListener('dragover', (e) => {
       if (e.dataTransfer?.types?.includes('Files')) {
         e.preventDefault();
@@ -606,40 +592,40 @@ function bindCardEvents(container) {
         e.preventDefault();
         e.stopPropagation();
         card.classList.remove('is-file-dragover');
-        const item = state.data.items.find((i) => i.id === itemId);
+        const item = data.items.find((i) => i.id === itemId);
         applyImageFileToItem(item, file);
       }
     });
   });
 }
 
-function renderAdminHome(container) {
-  const { data } = state;
+function renderEditorHome(container) {
+  const data = ed.getData();
   const itemMap = new Map(data.items.map((i) => [i.id, i]));
   const featured = data.featuredIds.map((id) => itemMap.get(id)).filter(Boolean);
   const heroList = featured.length > 0 ? featured : data.items.slice(0, 1);
-  if (state.heroIndex >= heroList.length) state.heroIndex = 0;
-  const currentHero = heroList[state.heroIndex];
+  if (ed.heroIndex >= heroList.length) ed.heroIndex = 0;
+  const currentHero = heroList[ed.heroIndex];
 
-  if (currentHero && !state.selectedItemId) {
+  if (currentHero && !ed.selectedItemId) {
     applyDynamicAccent(currentHero.accentColor || data.site.defaultAccent);
   }
 
   const heroHtml = currentHero
     ? `<section class="hero" id="admin-hero-banner">
         <div class="hero-bg">
-          <img src="${escapeHtml(resolveAdminImage(currentHero.image))}" alt="${escapeHtml(currentHero.title)}" />
+          <img src="${escapeHtml(resolveEditorImage(currentHero.image))}" alt="${escapeHtml(currentHero.title)}" />
         </div>
         <div class="hero-content">
           <div class="hero-eyebrow">
             ${renderIcon('sparkles', 14)}
-            <span>Pépites à la une (Glissez une carte ici pour l'ajouter au Hero)</span>
+            <span>Mode Éditeur · Glissez une carte ici pour l'ajouter au Hero</span>
           </div>
           <h1 class="hero-title">${escapeHtml(currentHero.title)}</h1>
           <p class="hero-tagline">${escapeHtml(currentHero.tagline)}</p>
           <div class="hero-actions">
             <button class="btn btn--primary" type="button" data-hero-edit="${escapeHtml(currentHero.id)}">
-              <span>Ouvrir à droite</span>
+              <span>Éditer à droite</span>
             </button>
           </div>
         </div>
@@ -649,7 +635,7 @@ function renderAdminHome(container) {
               .map((fid, idx) => {
                 const fItem = itemMap.get(fid);
                 if (!fItem) return '';
-                return `<div class="admin-hero-pill ${idx === state.heroIndex ? 'is-active' : ''}" draggable="true" data-hero-idx="${idx}">
+                return `<div class="admin-hero-pill ${idx === ed.heroIndex ? 'is-active' : ''}" draggable="true" data-hero-idx="${idx}">
                   <span data-hero-select="${idx}">${idx + 1}. ${escapeHtml(fItem.title)}</span>
                   <button class="admin-hero-pill-remove" type="button" data-hero-remove="${idx}" title="Retirer du Hero">×</button>
                 </div>`;
@@ -660,7 +646,6 @@ function renderAdminHome(container) {
       </section>`
     : '';
 
-  // Rangées par catégorie (triées automatiquement par l'algorithme comme sur le vrai site)
   const rowsHtml = data.categories
     .map((cat) => {
       const catItems = sortItemsForUser(
@@ -688,7 +673,7 @@ function renderAdminHome(container) {
         <div class="row-track" data-track-id="${escapeHtml(cat.id)}">
           ${
             catItems.length > 0
-              ? catItems.map((item) => renderAdminCardHtml(item, cat)).join('')
+              ? catItems.map((item) => renderEditorCardHtml(item, cat)).join('')
               : `<div class="empty-state" style="width:100%; padding:24px;">Aucune pépite publiée dans ${escapeHtml(cat.name)}. Glissez une carte ici ou cliquez sur « + Ajouter ici ».</div>`
           }
         </div>
@@ -698,7 +683,6 @@ function renderAdminHome(container) {
 
   container.innerHTML = `${heroHtml}<div class="rows-container">${rowsHtml}</div>`;
 
-  // Événements Hero (drop d'une carte pour l'ajouter + réorganisation des pastilles)
   const heroEl = container.querySelector('#admin-hero-banner');
   if (heroEl) {
     heroEl.querySelector('[data-hero-edit]')?.addEventListener('click', (e) => {
@@ -706,7 +690,7 @@ function renderAdminHome(container) {
     });
 
     heroEl.addEventListener('dragover', (e) => {
-      if (state.dragPayload?.kind === 'item') {
+      if (ed.dragPayload?.kind === 'item') {
         e.preventDefault();
         heroEl.classList.add('is-drop-target');
       }
@@ -715,24 +699,22 @@ function renderAdminHome(container) {
     heroEl.addEventListener('drop', (e) => {
       e.preventDefault();
       heroEl.classList.remove('is-drop-target');
-      if (state.dragPayload?.kind === 'item') {
-        const id = state.dragPayload.itemId;
+      if (ed.dragPayload?.kind === 'item') {
+        const id = ed.dragPayload.itemId;
         if (!data.featuredIds.includes(id)) {
           data.featuredIds.push(id);
-          state.heroIndex = data.featuredIds.length - 1;
+          ed.heroIndex = data.featuredIds.length - 1;
           markDirty(true);
-          renderAll();
-          showToast('Pépite ajoutée à la bannière Hero !', 'success');
-        } else {
-          showToast('Cette pépite est déjà dans le Hero.', 'info');
+          renderEditorAll();
+          ed.onToast('Pépite ajoutée à la bannière Hero !', 'success');
         }
       }
     });
 
     heroEl.querySelectorAll('[data-hero-select]').forEach((el) => {
       el.addEventListener('click', () => {
-        state.heroIndex = Number(el.dataset.heroSelect);
-        renderAdminHome(container);
+        ed.heroIndex = Number(el.dataset.heroSelect);
+        renderEditorHome(container);
       });
     });
 
@@ -740,9 +722,9 @@ function renderAdminHome(container) {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         data.featuredIds.splice(Number(btn.dataset.heroRemove), 1);
-        state.heroIndex = 0;
+        ed.heroIndex = 0;
         markDirty(true);
-        renderAdminHome(container);
+        renderEditorHome(container);
       });
     });
 
@@ -750,26 +732,25 @@ function renderAdminHome(container) {
       const idx = Number(pill.dataset.heroIdx);
       pill.addEventListener('dragstart', (e) => {
         e.stopPropagation();
-        state.dragPayload = { kind: 'hero', fromIdx: idx };
+        ed.dragPayload = { kind: 'hero', fromIdx: idx };
       });
-      pill.addEventListener('dragend', () => (state.dragPayload = null));
+      pill.addEventListener('dragend', () => (ed.dragPayload = null));
       pill.addEventListener('dragover', (e) => {
-        if (state.dragPayload?.kind === 'hero') e.preventDefault();
+        if (ed.dragPayload?.kind === 'hero') e.preventDefault();
       });
       pill.addEventListener('drop', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (state.dragPayload?.kind === 'hero') {
-          moveArrayItem(data.featuredIds, state.dragPayload.fromIdx, idx);
-          state.heroIndex = idx;
+        if (ed.dragPayload?.kind === 'hero') {
+          moveArrayItem(data.featuredIds, ed.dragPayload.fromIdx, idx);
+          ed.heroIndex = idx;
           markDirty(true);
-          renderAdminHome(container);
+          renderEditorHome(container);
         }
       });
     });
   }
 
-  // Événements rangées (scroll, drop reclassement, ajout rapide, paramètres catégorie)
   container.querySelectorAll('[data-scroll-row]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const track = container.querySelector(`[data-track-id="${btn.dataset.scrollRow}"]`);
@@ -792,17 +773,17 @@ function renderAdminHome(container) {
   container.querySelectorAll('[data-row-drop-cat]').forEach((sec) => {
     const catId = sec.dataset.rowDropCat;
     sec.addEventListener('dragover', (e) => {
-      if (state.dragPayload?.kind === 'item') {
+      if (ed.dragPayload?.kind === 'item') {
         e.preventDefault();
         sec.classList.add('is-drop-target');
       }
     });
     sec.addEventListener('dragleave', () => sec.classList.remove('is-drop-target'));
     sec.addEventListener('drop', (e) => {
-      if (state.dragPayload?.kind === 'item') {
+      if (ed.dragPayload?.kind === 'item') {
         e.preventDefault();
         sec.classList.remove('is-drop-target');
-        reclassifyItem(state.dragPayload.itemId, catId, null);
+        reclassifyItem(ed.dragPayload.itemId, catId, null);
       }
     });
   });
@@ -810,27 +791,27 @@ function renderAdminHome(container) {
   bindCardEvents(container);
 }
 
-function renderAdminFilteredGrid(container) {
-  const { data } = state;
+function renderEditorFilteredGrid(container) {
+  const data = ed.getData();
   let title = '';
   let kicker = '';
   let desc = '';
   let items = [];
   let cardFormat = '16:9';
 
-  if (state.view === 'drafts') {
+  if (ed.view === 'drafts') {
     kicker = 'Préparation';
     title = 'Brouillons';
-    desc = 'Ces pépites sont enregistrées localement mais restent invisibles sur le site public tant que leur statut est « Brouillon ».';
+    desc = 'Ces pépites restent invisibles en Mode Visiteur tant que leur statut est « Brouillon ».';
     items = data.items.filter((i) => i.status === 'draft');
-  } else if (state.view === 'mood') {
-    const mood = data.moods.find((m) => m.id === state.activeMoodId);
-    kicker = 'Humeur (double-cliquez sur la pastille à gauche pour la renommer)';
+  } else if (ed.view === 'mood') {
+    const mood = data.moods.find((m) => m.id === ed.activeMoodId);
+    kicker = 'Humeur · Double-cliquez sur la pastille dans la sidebar pour la renommer';
     title = mood?.label || 'Humeur';
-    items = data.items.filter((i) => (i.moods || []).includes(state.activeMoodId));
-  } else if (state.view === 'category') {
-    const cat = getCategoryById(data, state.activeCategoryId);
-    const sub = getSubcategoryById(cat, state.activeSubcategoryId);
+    items = data.items.filter((i) => (i.moods || []).includes(ed.activeMoodId));
+  } else if (ed.view === 'category') {
+    const cat = getCategoryById(data, ed.activeCategoryId);
+    const sub = getSubcategoryById(cat, ed.activeSubcategoryId);
     kicker = `${cat?.name || 'Catégorie'} · Format ${cat?.cardFormat || '16:9'}`;
     title = sub ? sub.name : cat?.name || '';
     desc = cat?.description || '';
@@ -838,8 +819,8 @@ function renderAdminFilteredGrid(container) {
     items = sortItemsForUser(
       data.items.filter(
         (i) =>
-          i.categoryId === state.activeCategoryId &&
-          (!state.activeSubcategoryId || i.subcategoryId === state.activeSubcategoryId)
+          i.categoryId === ed.activeCategoryId &&
+          (!ed.activeSubcategoryId || i.subcategoryId === ed.activeSubcategoryId)
       ),
       'auto',
       getGlobalStats()
@@ -858,21 +839,20 @@ function renderAdminFilteredGrid(container) {
       </div>
       <div style="display:flex; gap:8px;">
         ${
-          state.view === 'category'
+          ed.view === 'category'
             ? `<button id="grid-edit-cat" class="btn btn--secondary btn--sm" type="button">Paramètres catégorie</button>
                <button id="grid-add-item" class="btn btn--primary btn--sm" type="button">+ Nouvelle pépite ici</button>`
             : `<button id="grid-add-item" class="btn btn--primary btn--sm" type="button">+ Nouvelle pépite</button>`
         }
       </div>
     </header>
-
     ${
       items.length > 0
         ? `<div class="catalog-grid ${gridClass}">
             ${items
               .map((item) => {
                 const cat = getCategoryById(data, item.categoryId);
-                return renderAdminCardHtml(item, { ...cat, cardFormat });
+                return renderEditorCardHtml(item, { ...cat, cardFormat });
               })
               .join('')}
           </div>`
@@ -881,60 +861,49 @@ function renderAdminFilteredGrid(container) {
   </section>`;
 
   container.querySelector('#grid-add-item')?.addEventListener('click', () => {
-    createNewItem(state.activeCategoryId, state.activeSubcategoryId);
+    createNewItem(ed.activeCategoryId, ed.activeSubcategoryId);
   });
   container.querySelector('#grid-edit-cat')?.addEventListener('click', () => {
-    openCategoryDrawer(state.activeCategoryId);
+    openCategoryDrawer(ed.activeCategoryId);
   });
 
   bindCardEvents(container);
 }
 
 /* ==========================================================================
-   MODÉRATION DU LABO (PROMOUVOIR EN 1 CLIC OU REFUSER)
+   MODÉRATION DU LABO
    ========================================================================== */
 
-async function renderAdminLabModeration(container) {
-  const adminConnected = isAdminUser();
-
+async function renderEditorLabModeration(container) {
+  const data = ed.getData();
   container.innerHTML = `<section class="catalog-view">
-    <header class="catalog-header" style="display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px;">
-      <div>
-        <div class="catalog-kicker">Modération communautaire · Compte requis : ${escapeHtml(ADMIN_EMAIL)}</div>
-        <h1 class="catalog-title">Le Labo (Propositions d'amis)</h1>
-        <p class="catalog-desc">Promouvez les meilleures propositions dans votre sélection officielle (la fiche s'ouvrira à droite prête à peaufiner avec « Déniché par [Pseudo] ») ou retirez-les du Labo.</p>
-      </div>
-      ${
-        !adminConnected
-          ? `<button id="lab-admin-login-btn" class="btn btn--primary btn--sm" type="button">Se connecter (${escapeHtml(ADMIN_EMAIL)})</button>`
-          : `<span class="badge badge--accent">Connecté en tant qu'admin</span>`
-      }
+    <header class="catalog-header">
+      <div class="catalog-kicker">Modération administrateur</div>
+      <h1 class="catalog-title">Le Labo (Propositions d'amis)</h1>
+      <p class="catalog-desc">Promouvez les meilleures propositions dans la sélection officielle (avec mention « Déniché par [Pseudo] ») ou retirez-les du Labo.</p>
     </header>
     <div id="admin-lab-area"><div class="empty-state">Chargement des propositions...</div></div>
   </section>`;
 
-  container.querySelector('#lab-admin-login-btn')?.addEventListener('click', () => {
-    authUi?.openAuthModal('login');
-  });
-
   const area = container.querySelector('#admin-lab-area');
   try {
-    state.labSuggestions = await fetchLabSuggestions(true);
-    document.getElementById('admin-lab-count').textContent = String(state.labSuggestions.length);
+    ed.labSuggestions = await fetchLabSuggestions(true);
+    const labCountEl = document.getElementById('admin-lab-count');
+    if (labCountEl) labCountEl.textContent = String(ed.labSuggestions.length);
 
-    if (state.labSuggestions.length === 0) {
+    if (ed.labSuggestions.length === 0) {
       area.innerHTML = `<div class="empty-state">Aucune proposition en attente dans Le Labo.</div>`;
       return;
     }
 
-    const sorted = [...state.labSuggestions].sort(
+    const sorted = [...ed.labSuggestions].sort(
       (a, b) => (b.upCount || 0) - (b.mehCount || 0) - ((a.upCount || 0) - (a.mehCount || 0))
     );
 
     area.innerHTML = `<div class="lab-grid">
       ${sorted
         .map((sug) => {
-          const cat = getCategoryById(state.data, sug.categoryId);
+          const cat = getCategoryById(data, sug.categoryId);
           return `<article class="lab-card">
             <div>
               <div class="catalog-kicker" style="margin-bottom:6px;">
@@ -943,7 +912,7 @@ async function renderAdminLabModeration(container) {
               <h3 style="margin:0 0 6px; font-family:var(--font-display); font-size:26px; font-weight:400;">${escapeHtml(sug.title)}</h3>
               <p style="margin:0 0 10px; font-size:13.5px; color:var(--text-secondary);">${escapeHtml(sug.tagline || '')}</p>
               <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">
-                Votes des amis : <strong style="color:var(--success);">👍 ${sug.upCount || 0} Pour</strong> · <strong style="color:var(--danger);">👎 ${sug.mehCount || 0} Bof</strong>
+                Votes : <strong style="color:var(--success);">👍 ${sug.upCount || 0} Pour</strong> · <strong style="color:var(--danger);">👎 ${sug.mehCount || 0} Bof</strong>
               </div>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:8px; padding-top:12px; border-top:1px solid var(--border-subtle);">
@@ -965,18 +934,13 @@ async function renderAdminLabModeration(container) {
 
     area.querySelectorAll('[data-reject-sug]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        if (!isAdminUser()) {
-          showToast(`Connectez-vous avec ${ADMIN_EMAIL} en bas à gauche pour supprimer du Labo.`, 'error');
-          authUi?.openAuthModal('login');
-          return;
-        }
         if (!confirm('Supprimer définitivement cette proposition du Labo ?')) return;
         try {
           await deleteLabSuggestion(btn.dataset.rejectSug);
-          showToast('Proposition retirée du Labo.', 'info');
-          renderAdminLabModeration(container);
+          ed.onToast('Proposition retirée du Labo.', 'info');
+          renderEditorLabModeration(container);
         } catch (err) {
-          showToast(err.message, 'error');
+          ed.onToast(err.message, 'error');
         }
       });
     });
@@ -986,14 +950,14 @@ async function renderAdminLabModeration(container) {
 }
 
 async function promoteSuggestion(suggestionId) {
-  const sug = state.labSuggestions.find((s) => s.id === suggestionId);
+  const data = ed.getData();
+  const sug = ed.labSuggestions.find((s) => s.id === suggestionId);
   if (!sug) return;
 
   const baseSlug = slugify(sug.title);
-  const exists = state.data.items.some((i) => i.id === baseSlug || i.slug === baseSlug);
+  const exists = data.items.some((i) => i.id === baseSlug || i.slug === baseSlug);
   const finalSlug = exists ? `${baseSlug}-${Date.now().toString(36).slice(-3)}` : baseSlug;
-  const fallbackCat = state.data.categories[0];
-  const cat = getCategoryById(state.data, sug.categoryId) || fallbackCat;
+  const cat = getCategoryById(data, sug.categoryId) || data.categories[0];
 
   const promotedItem = {
     id: finalSlug,
@@ -1009,7 +973,7 @@ async function promoteSuggestion(suggestionId) {
     subcategoryId: sug.subcategoryId || cat?.subcategories?.[0]?.id || '',
     tags: Array.isArray(sug.tags) ? sug.tags : [],
     moods: Array.isArray(sug.moods) ? sug.moods : [],
-    accentColor: state.data.site.defaultAccent || '#E07A5F',
+    accentColor: data.site.defaultAccent || '#E07A5F',
     image: sug.image || 'assets/images/infinite-craft.svg',
     gallery: sug.image ? [sug.image] : [],
     badges: sug.badges || {
@@ -1023,32 +987,31 @@ async function promoteSuggestion(suggestionId) {
     createdAt: new Date().toISOString().slice(0, 10)
   };
 
-  state.data.items.unshift(promotedItem);
+  data.items.unshift(promotedItem);
   markDirty(true);
 
-  if (isAdminUser()) {
-    try {
-      await deleteLabSuggestion(suggestionId);
-    } catch {
-      // Non bloquant
-    }
+  try {
+    await deleteLabSuggestion(suggestionId);
+  } catch {
+    // Non bloquant
   }
 
-  state.view = 'home';
+  ed.view = 'home';
   openItemDrawer(promotedItem.id, false);
-  renderAll();
-  showToast(
-    `« ${promotedItem.title} » promu avec mention « Déniché par ${promotedItem.discoveredBy} » ! Pensez à sauvegarder (Ctrl+S).`,
+  renderEditorAll();
+  ed.onToast(
+    `« ${promotedItem.title} » promu avec « Déniché par ${promotedItem.discoveredBy} » ! Sauvegardez avec Ctrl+S.`,
     'success'
   );
 }
 
 /* ==========================================================================
-   PANNEAU LATÉRAL DROIT EN SPLIT-VIEW (FICHE + DOUBLE-CLIC + FORMULAIRE)
+   PANNEAU DROIT EN SPLIT-VIEW (FICHE DOUBLE-CLIC + FORMULAIRE COMPLET + CATÉGORIE)
    ========================================================================== */
 
 function createNewItem(catId = null, subId = null) {
-  const cat = (catId && getCategoryById(state.data, catId)) || state.data.categories[0];
+  const data = ed.getData();
+  const cat = (catId && getCategoryById(data, catId)) || data.categories[0];
   const uid = `pepite-${Date.now().toString(36).slice(-5)}`;
   const newItem = {
     id: uid,
@@ -1064,7 +1027,7 @@ function createNewItem(catId = null, subId = null) {
     subcategoryId: subId || cat?.subcategories?.[0]?.id || '',
     tags: [],
     moods: [],
-    accentColor: state.data.site.defaultAccent || '#E07A5F',
+    accentColor: data.site.defaultAccent || '#E07A5F',
     image: 'assets/images/infinite-craft.svg',
     gallery: [],
     badges: {
@@ -1078,16 +1041,16 @@ function createNewItem(catId = null, subId = null) {
     createdAt: new Date().toISOString().slice(0, 10)
   };
 
-  state.data.items.unshift(newItem);
+  data.items.unshift(newItem);
   markDirty(true);
   openItemDrawer(newItem.id, true);
-  renderAll();
+  renderEditorAll();
 }
 
 function openItemDrawer(itemId, editMode = false) {
-  state.drawerType = 'item';
-  state.selectedItemId = itemId;
-  state.drawerEditMode = editMode;
+  ed.drawerType = 'item';
+  ed.selectedItemId = itemId;
+  ed.drawerEditMode = editMode;
   document.getElementById('app-shell').classList.add('detail-open');
   renderRightDrawer();
 
@@ -1097,62 +1060,55 @@ function openItemDrawer(itemId, editMode = false) {
 }
 
 function openCategoryDrawer(catId) {
-  state.drawerType = 'category';
-  state.editingCategoryId = catId;
-  state.selectedItemId = null;
+  ed.drawerType = 'category';
+  ed.editingCategoryId = catId;
+  ed.selectedItemId = null;
   document.getElementById('app-shell').classList.add('detail-open');
   renderRightDrawer();
 }
 
-function closeRightDrawer() {
-  state.drawerType = null;
-  state.selectedItemId = null;
-  state.editingCategoryId = null;
-  document.getElementById('app-shell').classList.remove('detail-open');
-  document.getElementById('detail-drawer-content').innerHTML = '';
+export function closeEditorDrawer() {
+  ed.drawerType = null;
+  ed.selectedItemId = null;
+  ed.editingCategoryId = null;
+  document.getElementById('app-shell')?.classList.remove('detail-open');
+  const box = document.getElementById('detail-drawer-content');
+  if (box) box.innerHTML = '';
   document.querySelectorAll('.card.is-selected').forEach((c) => c.classList.remove('is-selected'));
 }
 
 function renderRightDrawer() {
   const box = document.getElementById('detail-drawer-content');
-  if (!state.drawerType) {
-    box.innerHTML = '';
+  const data = ed.getData();
+  if (!ed.drawerType || !data) {
+    if (box) box.innerHTML = '';
     return;
   }
-  if (state.drawerType === 'category') {
-    renderCategoryDrawerContent(box);
+  if (ed.drawerType === 'category') {
+    renderCategoryDrawerContent(box, data);
     return;
   }
 
-  const item = state.data.items.find((i) => i.id === state.selectedItemId);
+  const item = data.items.find((i) => i.id === ed.selectedItemId);
   if (!item) {
-    closeRightDrawer();
+    closeEditorDrawer();
     return;
   }
 
-  applyDynamicAccent(item.accentColor || state.data.site.defaultAccent);
+  applyDynamicAccent(item.accentColor || data.site.defaultAccent);
 
-  if (state.drawerEditMode) {
-    renderItemFullForm(box, item);
-  } else {
-    renderItemNaturalSheet(box, item);
-  }
+  if (ed.drawerEditMode) renderItemFullForm(box, data, item);
+  else renderItemNaturalSheet(box, data, item);
 }
 
-/**
- * Mode 1 du panneau droit : Vraie fiche normale (comme sur le site)
- * + double-clic sur n'importe quel texte pour l'éditer sur place
- * + glisser-déposer d'image sur la couverture
- * + bouton « Modifier » pour tous les champs techniques
- */
-function renderItemNaturalSheet(box, item) {
-  const cat = getCategoryById(state.data, item.categoryId);
+function renderItemNaturalSheet(box, data, item) {
+  const cat = getCategoryById(data, item.categoryId);
   const sub = getSubcategoryById(cat, item.subcategoryId);
   const embedUrl = getEmbedUrl(item);
   const gallery = Array.isArray(item.gallery) && item.gallery.length > 0 ? item.gallery : [item.image];
-  const similar = getSimilarItems(state.data, item, 4);
+  const similar = getSimilarItems(data, item, 4);
   const isDraft = item.status === 'draft';
-  const isInHero = state.data.featuredIds.includes(item.id);
+  const isInHero = data.featuredIds.includes(item.id);
 
   box.innerHTML = `
     <div class="admin-drawer-toolbar">
@@ -1162,9 +1118,9 @@ function renderItemNaturalSheet(box, item) {
           <span>Modifier</span>
         </button>
         <button id="drawer-toggle-status" class="btn btn--secondary btn--sm" type="button">
-          ${isDraft ? 'Publier' : 'Passer en brouillon'}
+          ${isDraft ? 'Publier' : 'Brouillon'}
         </button>
-        <button id="drawer-toggle-hero" class="btn btn--secondary btn--sm" type="button" title="Afficher ou retirer du Hero">
+        <button id="drawer-toggle-hero" class="btn btn--secondary btn--sm" type="button">
           ${isInHero ? '★ Hero' : '☆ Hero'}
         </button>
       </div>
@@ -1180,14 +1136,14 @@ function renderItemNaturalSheet(box, item) {
     </div>
 
     <div id="drawer-hero-drop" class="detail-hero" title="Cliquez ou glissez une image ici pour changer la couverture">
-      <img src="${escapeHtml(resolveAdminImage(gallery[0]))}" alt="${escapeHtml(item.title)}" />
+      <img src="${escapeHtml(resolveEditorImage(gallery[0]))}" alt="${escapeHtml(item.title)}" />
       <div class="detail-hero-gradient"></div>
       <input id="drawer-quick-file" type="file" accept="image/*" hidden />
     </div>
 
     <div class="detail-body">
       <div class="admin-hint-banner">
-        Astuce : <strong>double-cliquez</strong> sur un texte ci-dessous pour le modifier sur place, glissez une image sur la couverture, ou cliquez sur <strong>Modifier</strong>.
+        <strong>Double-cliquez</strong> sur un texte ci-dessous pour le modifier sur place, glissez une image sur la couverture, ou cliquez sur <strong>Modifier</strong>.
       </div>
 
       <div class="detail-header">
@@ -1203,11 +1159,7 @@ function renderItemNaturalSheet(box, item) {
           <span>Tester le lien</span>
           ${renderIcon('external', 15)}
         </a>
-        ${
-          embedUrl
-            ? `<span class="badge">Aperçu intégré actif</span>`
-            : ''
-        }
+        ${embedUrl ? `<span class="badge">Aperçu intégré actif</span>` : ''}
       </div>
 
       <div class="detail-badges">
@@ -1233,13 +1185,13 @@ function renderItemNaturalSheet(box, item) {
       ${
         similar.length > 0
           ? `<section class="detail-similar">
-              <h3 class="detail-similar-title">Pépites similaires (aperçu algo)</h3>
+              <h3 class="detail-similar-title">Pépites similaires</h3>
               <div class="similar-grid">
                 ${similar
                   .map((sim) => {
-                    const simCat = getCategoryById(state.data, sim.categoryId);
+                    const simCat = getCategoryById(data, sim.categoryId);
                     return `<button class="similar-card" type="button" data-jump-item="${escapeHtml(sim.id)}">
-                      <img src="${escapeHtml(resolveAdminImage(sim.image))}" alt="" />
+                      <img src="${escapeHtml(resolveEditorImage(sim.image))}" alt="" />
                       <div class="similar-card-body">
                         <div class="similar-card-title">${escapeHtml(sim.title)}</div>
                         <div class="similar-card-meta">${escapeHtml(simCat?.name || '')}</div>
@@ -1254,18 +1206,17 @@ function renderItemNaturalSheet(box, item) {
     </div>
   `;
 
-  // Édition sur place par double-clic !
   makeDoubleClickEditable(box.querySelector('#inline-title'), (v) => {
     item.title = v || 'Sans titre';
     if (item.slug.startsWith('pepite-')) item.slug = slugify(item.title);
     markDirty(true);
-    renderAll();
+    renderEditorAll();
   });
 
   makeDoubleClickEditable(box.querySelector('#inline-tagline'), (v) => {
     item.tagline = v;
     markDirty(true);
-    renderAll();
+    renderEditorAll();
   });
 
   makeDoubleClickEditable(
@@ -1289,10 +1240,9 @@ function renderItemNaturalSheet(box, item) {
   makeDoubleClickEditable(box.querySelector('#inline-discovered'), (v) => {
     item.discoveredBy = v;
     markDirty(true);
-    renderAll();
+    renderEditorAll();
   });
 
-  // Drop ou clic d'image sur la couverture du panneau droit
   const heroDrop = box.querySelector('#drawer-hero-drop');
   const fileInp = box.querySelector('#drawer-quick-file');
   heroDrop.style.cursor = 'pointer';
@@ -1311,26 +1261,22 @@ function renderItemNaturalSheet(box, item) {
     applyImageFileToItem(item, e.dataTransfer?.files?.[0]);
   });
 
-  // Boutons de la barre supérieure du panneau droit
   box.querySelector('#drawer-toggle-edit').addEventListener('click', () => {
-    state.drawerEditMode = true;
+    ed.drawerEditMode = true;
     renderRightDrawer();
   });
 
   box.querySelector('#drawer-toggle-status').addEventListener('click', () => {
     item.status = isDraft ? 'published' : 'draft';
     markDirty(true);
-    renderAll();
+    renderEditorAll();
   });
 
   box.querySelector('#drawer-toggle-hero').addEventListener('click', () => {
-    if (isInHero) {
-      state.data.featuredIds = state.data.featuredIds.filter((id) => id !== item.id);
-    } else {
-      state.data.featuredIds.push(item.id);
-    }
+    if (isInHero) data.featuredIds = data.featuredIds.filter((id) => id !== item.id);
+    else data.featuredIds.push(item.id);
     markDirty(true);
-    renderAll();
+    renderEditorAll();
   });
 
   box.querySelector('#drawer-dup-btn').addEventListener('click', () => {
@@ -1340,35 +1286,32 @@ function renderItemNaturalSheet(box, item) {
     clone.slug = `${item.slug}-${sfx}`;
     clone.title = `${item.title} (copie)`;
     clone.status = 'draft';
-    state.data.items.unshift(clone);
+    data.items.unshift(clone);
     markDirty(true);
     openItemDrawer(clone.id, false);
-    renderAll();
-    showToast('Pépite dupliquée en brouillon.', 'info');
+    renderEditorAll();
+    ed.onToast('Pépite dupliquée en brouillon.', 'info');
   });
 
   box.querySelector('#drawer-del-btn').addEventListener('click', () => {
     if (!confirm(`Supprimer définitivement « ${item.title} » ?`)) return;
-    state.data.items = state.data.items.filter((i) => i.id !== item.id);
-    state.data.featuredIds = state.data.featuredIds.filter((id) => id !== item.id);
+    data.items = data.items.filter((i) => i.id !== item.id);
+    data.featuredIds = data.featuredIds.filter((id) => id !== item.id);
     markDirty(true);
-    closeRightDrawer();
-    renderAll();
-    showToast('Pépite supprimée.', 'info');
+    closeEditorDrawer();
+    renderEditorAll();
+    ed.onToast('Pépite supprimée.', 'info');
   });
 
-  box.querySelector('#drawer-close-btn').addEventListener('click', closeRightDrawer);
+  box.querySelector('#drawer-close-btn').addEventListener('click', closeEditorDrawer);
 
   box.querySelectorAll('[data-jump-item]').forEach((btn) => {
     btn.addEventListener('click', () => openItemDrawer(btn.dataset.jumpItem, false));
   });
 }
 
-/**
- * Mode 2 du panneau droit : Édition complète de tous les champs techniques
- */
-function renderItemFullForm(box, item) {
-  const selectedCat = getCategoryById(state.data, item.categoryId);
+function renderItemFullForm(box, data, item) {
+  const selectedCat = getCategoryById(data, item.categoryId);
   const subcats = selectedCat?.subcategories || [];
   const gallery = Array.isArray(item.gallery) ? item.gallery : [];
 
@@ -1428,7 +1371,7 @@ function renderItemFullForm(box, item) {
         <div class="field">
           <label for="f-cat">Catégorie</label>
           <select id="f-cat">
-            ${state.data.categories.map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === item.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+            ${data.categories.map((c) => `<option value="${escapeHtml(c.id)}" ${c.id === item.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
           </select>
         </div>
         <div class="field">
@@ -1466,7 +1409,7 @@ function renderItemFullForm(box, item) {
       <div class="field">
         <label>Humeurs associées</label>
         <div class="checkbox-row">
-          ${state.data.moods
+          ${data.moods
             .map(
               (m) => `<label class="checkbox-pill">
                 <input type="checkbox" data-mood-cb="${escapeHtml(m.id)}" ${(item.moods || []).includes(m.id) ? 'checked' : ''} />
@@ -1479,7 +1422,7 @@ function renderItemFullForm(box, item) {
 
       <div class="editor-grid-2" style="margin-top:10px;">
         <div class="field">
-          <label for="f-pricing">Tarif (Gratuit / Freemium...)</label>
+          <label for="f-pricing">Tarif</label>
           <input id="f-pricing" type="text" value="${escapeHtml(item.badges?.pricing || '')}" />
         </div>
         <div class="field">
@@ -1534,7 +1477,7 @@ function renderItemFullForm(box, item) {
           ${gallery
             .map(
               (src, idx) => `<div class="gallery-admin-item">
-                <img src="${escapeHtml(resolveAdminImage(src))}" alt="" />
+                <img src="${escapeHtml(resolveEditorImage(src))}" alt="" />
                 <button class="gallery-admin-remove" type="button" data-del-gal="${idx}">×</button>
               </div>`
             )
@@ -1548,7 +1491,7 @@ function renderItemFullForm(box, item) {
     box.querySelector(sel)?.addEventListener('input', (e) => {
       fn(e.target.value);
       markDirty(true);
-      if (refreshCenter) renderCenterOnly();
+      if (refreshCenter) renderEditorCenter();
     });
   };
 
@@ -1575,29 +1518,29 @@ function renderItemFullForm(box, item) {
 
   box.querySelector('#f-cat').addEventListener('change', (e) => {
     item.categoryId = e.target.value;
-    const cat = getCategoryById(state.data, item.categoryId);
+    const cat = getCategoryById(data, item.categoryId);
     item.subcategoryId = cat?.subcategories?.[0]?.id || '';
     markDirty(true);
-    renderAll();
+    renderEditorAll();
   });
 
   box.querySelector('#f-subcat').addEventListener('change', (e) => {
     item.subcategoryId = e.target.value;
     markDirty(true);
-    renderCenterOnly();
+    renderEditorCenter();
   });
 
   box.querySelector('#f-rating').addEventListener('change', (e) => {
     item.rating = e.target.value;
     markDirty(true);
-    renderCenterOnly();
+    renderEditorCenter();
   });
 
   box.querySelector('#f-status').addEventListener('change', (e) => {
     item.status = e.target.value;
     markDirty(true);
-    renderAdminSidebar();
-    renderCenterOnly();
+    renderEditorSidebar();
+    renderEditorCenter();
   });
 
   box.querySelector('#f-account').addEventListener('change', (e) => {
@@ -1649,13 +1592,14 @@ function renderItemFullForm(box, item) {
     if (!file) return;
     try {
       const p = await processDroppedImage(file, `${item.slug}-gal`);
-      state.pendingImages.set(p.relativePath, p.blob);
-      state.previewObjectUrls.set(p.relativePath, p.previewUrl);
+      ed.pendingImages.set(p.relativePath, p.blob);
+      ed.previewObjectUrls.set(p.relativePath, p.previewUrl);
+      ed.cloudFallbackDataUrls.set(p.relativePath, p.compactDataUrl);
       item.gallery = [...(item.gallery || []), p.relativePath];
       markDirty(true);
       renderRightDrawer();
     } catch (err) {
-      showToast(err.message, 'error');
+      ed.onToast(err.message, 'error');
     }
   });
 
@@ -1668,20 +1612,17 @@ function renderItemFullForm(box, item) {
   });
 
   box.querySelector('#form-back-sheet').addEventListener('click', () => {
-    state.drawerEditMode = false;
+    ed.drawerEditMode = false;
     renderRightDrawer();
   });
 
-  box.querySelector('#form-close-btn').addEventListener('click', closeRightDrawer);
+  box.querySelector('#form-close-btn').addEventListener('click', closeEditorDrawer);
 }
 
-/**
- * Édition rapide d'une catégorie & de ses sous-catégories dans le panneau droit Split-View
- */
-function renderCategoryDrawerContent(box) {
-  const cat = getCategoryById(state.data, state.editingCategoryId);
+function renderCategoryDrawerContent(box, data) {
+  const cat = getCategoryById(data, ed.editingCategoryId);
   if (!cat) {
-    closeRightDrawer();
+    closeEditorDrawer();
     return;
   }
 
@@ -1727,7 +1668,7 @@ function renderCategoryDrawerContent(box) {
       </div>
 
       <div class="field" style="margin-top:18px;">
-        <label>Sous-catégories (aussi réordonnables par Drag &amp; Drop dans la sidebar)</label>
+        <label>Sous-catégories (réordonnables par Drag &amp; Drop dans la sidebar)</label>
         <div style="display:flex; flex-direction:column; gap:8px; margin-top:6px;">
           ${(cat.subcategories || [])
             .map(
@@ -1746,34 +1687,34 @@ function renderCategoryDrawerContent(box) {
   box.querySelector('#c-name').addEventListener('input', (e) => {
     cat.name = e.target.value;
     markDirty(true);
-    renderAdminSidebar();
-    renderCenterOnly();
+    renderEditorSidebar();
+    renderEditorCenter();
   });
 
   box.querySelector('#c-format').addEventListener('change', (e) => {
     cat.cardFormat = e.target.value;
     markDirty(true);
-    renderCenterOnly();
+    renderEditorCenter();
   });
 
   box.querySelector('#c-icon').addEventListener('change', (e) => {
     cat.icon = e.target.value;
     markDirty(true);
-    renderAdminSidebar();
+    renderEditorSidebar();
   });
 
   box.querySelector('#c-desc').addEventListener('input', (e) => {
     cat.description = e.target.value;
     markDirty(true);
-    renderCenterOnly();
+    renderEditorCenter();
   });
 
   box.querySelectorAll('[data-sub-inp]').forEach((inp) => {
     inp.addEventListener('input', (e) => {
       cat.subcategories[Number(inp.dataset.subInp)].name = e.target.value;
       markDirty(true);
-      renderAdminSidebar();
-      renderCenterOnly();
+      renderEditorSidebar();
+      renderEditorCenter();
     });
   });
 
@@ -1781,7 +1722,7 @@ function renderCategoryDrawerContent(box) {
     btn.addEventListener('click', () => {
       cat.subcategories.splice(Number(btn.dataset.subDel), 1);
       markDirty(true);
-      renderAll();
+      renderEditorAll();
     });
   });
 
@@ -1791,95 +1732,84 @@ function renderCategoryDrawerContent(box) {
       id: `sub-${Date.now().toString(36).slice(-4)}`,
       name: 'Nouvelle sous-catégorie'
     });
-    state.openCategories.add(cat.id);
+    ed.openCategories.add(cat.id);
     markDirty(true);
-    renderAll();
+    renderEditorAll();
   });
 
   box.querySelector('#cat-del-btn').addEventListener('click', () => {
     if (!confirm(`Supprimer la catégorie « ${cat.name} » ?`)) return;
-    state.data.categories = state.data.categories.filter((c) => c.id !== cat.id);
+    data.categories = data.categories.filter((c) => c.id !== cat.id);
     markDirty(true);
-    closeRightDrawer();
-    renderAll();
+    closeEditorDrawer();
+    renderEditorAll();
   });
 
-  box.querySelector('#cat-close-btn').addEventListener('click', closeRightDrawer);
+  box.querySelector('#cat-close-btn').addEventListener('click', closeEditorDrawer);
 }
 
 /* ==========================================================================
-   RENDU GLOBAL & INITIALISATION
+   CYCLE DE VIE DU MODE ÉDITEUR (INIT / ENTER / EXIT)
    ========================================================================== */
 
-function renderCenterOnly() {
+function renderEditorCenter() {
   const mainEl = document.getElementById('main-content');
-  if (state.view === 'home') {
-    renderAdminHome(mainEl);
-  } else if (state.view === 'lab') {
-    renderAdminLabModeration(mainEl);
-  } else {
-    renderAdminFilteredGrid(mainEl);
-  }
+  if (ed.view === 'home') renderEditorHome(mainEl);
+  else if (ed.view === 'lab') renderEditorLabModeration(mainEl);
+  else renderEditorFilteredGrid(mainEl);
 }
 
-function renderAll() {
-  if (!state.data) return;
-  renderAdminSidebar();
-  renderCenterOnly();
-  if (state.drawerType) renderRightDrawer();
+export function renderEditorAll() {
+  if (!ed.active) return;
+  renderEditorSidebar();
+  renderEditorCenter();
+  if (ed.drawerType) renderRightDrawer();
 }
 
-async function initImmersiveAdmin() {
-  const shell = document.getElementById('app-shell');
-  const backdrop = document.getElementById('sidebar-backdrop');
-  const isMobile = () => window.matchMedia('(max-width: 960px)').matches;
+export async function initEditorModule({ getData, setData, onToast }) {
+  ed.getData = getData;
+  ed.setData = setData;
+  ed.onToast = onToast;
 
-  document.getElementById('sidebar-collapse-btn')?.addEventListener('click', () => {
-    if (isMobile()) shell.classList.remove('mobile-sidebar-open');
-    else shell.classList.add('sidebar-collapsed');
-  });
+  if (ed.initializedDom) return;
+  ed.initializedDom = true;
 
-  document.getElementById('sidebar-expand-btn')?.addEventListener('click', () => {
-    if (isMobile()) shell.classList.add('mobile-sidebar-open');
-    else shell.classList.remove('sidebar-collapsed');
-  });
-
-  backdrop?.addEventListener('click', () => shell.classList.remove('mobile-sidebar-open'));
-
-  // Double-clic sur le nom du site ou le slogan dans la sidebar
-  makeDoubleClickEditable(document.getElementById('admin-brand-name'), (v) => {
-    if (v) state.data.site.name = v;
+  const brandName = document.getElementById('brand-name');
+  const brandSlogan = document.getElementById('brand-slogan');
+  makeDoubleClickEditable(brandName, (v) => {
+    if (v) ed.getData().site.name = v;
     markDirty(true);
   });
-  makeDoubleClickEditable(document.getElementById('admin-brand-slogan'), (v) => {
-    state.data.site.slogan = v;
+  makeDoubleClickEditable(brandSlogan, (v) => {
+    ed.getData().site.slogan = v;
     markDirty(true);
   });
 
-  document.getElementById('admin-new-item-btn').addEventListener('click', () => {
-    createNewItem(state.view === 'category' ? state.activeCategoryId : null, state.activeSubcategoryId);
+  document.getElementById('admin-new-item-btn')?.addEventListener('click', () => {
+    createNewItem(ed.view === 'category' ? ed.activeCategoryId : null, ed.activeSubcategoryId);
   });
 
-  document.getElementById('admin-nav-home').addEventListener('click', () => {
-    state.view = 'home';
-    state.activeCategoryId = null;
-    state.activeSubcategoryId = null;
-    renderAll();
+  document.getElementById('admin-nav-home')?.addEventListener('click', () => {
+    ed.view = 'home';
+    ed.activeCategoryId = null;
+    ed.activeSubcategoryId = null;
+    renderEditorAll();
   });
 
-  document.getElementById('admin-nav-drafts').addEventListener('click', () => {
-    state.view = 'drafts';
-    renderAll();
+  document.getElementById('admin-nav-drafts')?.addEventListener('click', () => {
+    ed.view = 'drafts';
+    renderEditorAll();
   });
 
-  document.getElementById('admin-nav-lab').addEventListener('click', () => {
-    state.view = 'lab';
-    renderAll();
+  document.getElementById('admin-nav-lab')?.addEventListener('click', () => {
+    ed.view = 'lab';
+    renderEditorAll();
   });
 
-  document.getElementById('admin-add-cat-btn').addEventListener('click', () => {
+  document.getElementById('admin-add-cat-btn')?.addEventListener('click', () => {
+    const data = ed.getData();
     const id = `cat-${Date.now().toString(36).slice(-4)}`;
-    state.data.categories.push({
+    data.categories.push({
       id,
       name: 'Nouvelle catégorie',
       icon: 'sparkles',
@@ -1889,79 +1819,87 @@ async function initImmersiveAdmin() {
     });
     markDirty(true);
     openCategoryDrawer(id);
-    renderAll();
+    renderEditorAll();
   });
 
-  document.getElementById('admin-add-mood-btn').addEventListener('click', () => {
+  document.getElementById('admin-add-mood-btn')?.addEventListener('click', () => {
     const label = prompt('Nom de la nouvelle humeur :');
     if (!label || !label.trim()) return;
-    state.data.moods.push({
+    ed.getData().moods.push({
       id: slugify(label),
       label: label.trim(),
       icon: 'sparkles'
     });
     markDirty(true);
-    renderAdminSidebar();
+    renderEditorSidebar();
   });
 
-  // Sauvegarde disque
-  document.getElementById('admin-save-btn').addEventListener('click', handleSave);
-  document.getElementById('floating-save-btn')?.addEventListener('click', handleSave);
+  document.getElementById('admin-save-btn')?.addEventListener('click', handleEditorSave);
+  document.getElementById('floating-save-btn')?.addEventListener('click', handleEditorSave);
 
-  document.getElementById('fs-pick-btn').addEventListener('click', async () => {
+  document.getElementById('fs-pick-btn')?.addEventListener('click', async () => {
+    if (!isFileSystemAccessSupported()) {
+      downloadFallbackFiles(ed.getData(), ed.pendingImages);
+      ed.onToast('Fichiers locaux content.json, content.js et images exportés !', 'info');
+      return;
+    }
     try {
       const handle = await pickProjectDirectory();
       await connectDirectoryHandle(handle);
     } catch (err) {
-      if (err?.name !== 'AbortError') showToast(err.message, 'error');
+      if (err?.name !== 'AbortError') ed.onToast(err.message, 'error');
     }
   });
 
-  document.getElementById('fs-reconnect-btn').addEventListener('click', async () => {
-    if (state.storedHandle) await connectDirectoryHandle(state.storedHandle);
+  document.getElementById('fs-reconnect-btn')?.addEventListener('click', async () => {
+    if (ed.storedHandle) await connectDirectoryHandle(ed.storedHandle);
   });
 
   document.addEventListener('keydown', (e) => {
+    if (!ed.active) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
-      handleSave();
-    } else if (e.key === 'Escape' && state.drawerType) {
-      closeRightDrawer();
+      handleEditorSave();
+    } else if (e.key === 'Escape' && ed.drawerType) {
+      closeEditorDrawer();
     }
   });
 
   window.addEventListener('beforeunload', (e) => {
-    if (state.isDirty) {
+    if (ed.isDirty) {
       e.preventDefault();
       e.returnValue = '';
     }
   });
 
-  // Auth Firebase en bas de sidebar (pour se connecter avec nigan.midi@gmail.com et modérer Le Labo)
-  authUi = initAuthUI(showToast);
-  subscribeAuthState(() => {
-    if (state.view === 'lab') renderCenterOnly();
-  });
-
-  state.storedHandle = await getStoredDirectoryHandle();
+  ed.storedHandle = await getStoredDirectoryHandle();
   updateFsStatusUi();
-
-  try {
-    state.data = await loadContentData();
-    applyDynamicAccent(state.data.site.defaultAccent);
-    renderAll();
-
-    // Compteur discret des propositions en attente dans Le Labo
-    fetchLabSuggestions(false)
-      .then((list) => {
-        document.getElementById('admin-lab-count').textContent = String(list.length);
-      })
-      .catch(() => {
-        document.getElementById('admin-lab-count').textContent = '0';
-      });
-  } catch (err) {
-    showToast(`Erreur de chargement : ${err.message}`, 'error');
-  }
 }
 
-initImmersiveAdmin();
+export function enterEditorMode() {
+  if (!isAdminUser()) return;
+  ed.active = true;
+  document.getElementById('sidebar-normal-nav').hidden = true;
+  document.getElementById('sidebar-editor-nav').hidden = false;
+  document.getElementById('floating-save-btn').hidden = false;
+  updateFsStatusUi();
+  renderEditorAll();
+
+  fetchLabSuggestions(false)
+    .then((list) => {
+      const el = document.getElementById('admin-lab-count');
+      if (el) el.textContent = String(list.length);
+    })
+    .catch(() => {
+      const el = document.getElementById('admin-lab-count');
+      if (el) el.textContent = '0';
+    });
+}
+
+export function exitEditorMode() {
+  ed.active = false;
+  closeEditorDrawer();
+  document.getElementById('sidebar-editor-nav').hidden = true;
+  document.getElementById('sidebar-normal-nav').hidden = false;
+  document.getElementById('floating-save-btn').hidden = true;
+}

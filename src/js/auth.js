@@ -21,7 +21,7 @@ import {
   signOut,
   updateProfile
 } from 'firebase/auth';
-import { auth } from './firebase.js';
+import { ADMIN_EMAIL, auth } from './firebase.js';
 import { renderIcon } from './icons.js';
 import { escapeHtml } from './content.js';
 
@@ -105,13 +105,23 @@ export function initAuthUI(onToast, options = {}) {
 
     const isSignedIn = Boolean(currentUser);
     const isGuest = Boolean(currentUser?.isAnonymous);
+    const isAdmin = Boolean(
+      isSignedIn &&
+        !isGuest &&
+        currentUser?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+    );
+    const isEditorActive = Boolean(options.isEditorActive?.());
     const name = getUserDisplayName(currentUser);
     const initials = getUserInitials(currentUser);
     const statusText = !isSignedIn
       ? 'Se connecter'
       : isGuest
         ? 'Mode invité'
-        : 'Connecté';
+        : isAdmin
+          ? isEditorActive
+            ? 'Admin · Éditeur actif'
+            : 'Administrateur'
+          : 'Connecté';
     const dotClass = !isSignedIn
       ? ''
       : isGuest
@@ -145,6 +155,14 @@ export function initAuthUI(onToast, options = {}) {
                   ? `<button class="profile-popover-item" type="button" data-auth-action="upgrade">
                       ${renderIcon('user', 15)}
                       <span>Passer à un vrai compte</span>
+                    </button>`
+                  : ''
+              }
+              ${
+                isAdmin && options.onToggleEditor
+                  ? `<button class="profile-popover-item" type="button" data-auth-action="toggle-editor">
+                      ${renderIcon('edit', 15)}
+                      <span>${isEditorActive ? 'Quitter le Mode Éditeur' : 'Activer le Mode Éditeur'}</span>
                     </button>`
                   : ''
               }
@@ -191,6 +209,12 @@ export function initAuthUI(onToast, options = {}) {
 
     footerEl.querySelector('[data-auth-action="login"]')?.addEventListener('click', () => {
       openAuthModal('login');
+    });
+
+    footerEl.querySelector('[data-auth-action="toggle-editor"]')?.addEventListener('click', () => {
+      popoverOpen = false;
+      options.onToggleEditor?.();
+      renderFooter();
     });
 
     footerEl.querySelector('[data-auth-action="reset-rec"]')?.addEventListener('click', () => {
@@ -400,5 +424,5 @@ export function initAuthUI(onToast, options = {}) {
   });
 
   renderFooter();
-  return { openAuthModal, closeAuthModal };
+  return { openAuthModal, closeAuthModal, refreshFooter: renderFooter };
 }

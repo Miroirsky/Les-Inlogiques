@@ -38,6 +38,8 @@ export const QUICK_REACTIONS = [
 
 const STATS_CACHE_KEY = 'inlogiques_stats_cache_v1';
 const STATS_TTL_MS = 10 * 60 * 1000; // 10 minutes de cache local pour économiser les lectures
+const CATALOG_CACHE_KEY = 'inlogiques_catalog_cache_v1';
+const CATALOG_TTL_MS = 5 * 60 * 1000; // 5 minutes de cache local pour le catalogue synchronisé
 
 let globalStats = loadCachedStats();
 let userAccountDoc = null;
@@ -385,5 +387,55 @@ export async function deleteLabSuggestion(suggestionId) {
   await deleteDoc(doc(db, 'suggestions', suggestionId));
   if (labSuggestionsCache) {
     labSuggestionsCache = labSuggestionsCache.filter((s) => s.id !== suggestionId);
+  }
+}
+
+/* ==========================================================================
+   SYNCHRONISATION CLOUD DU CATALOGUE (MODE ÉDITEUR — nigan.midi@gmail.com)
+   ========================================================================== */
+
+export async function fetchCloudCatalogOnce(force = false) {
+  try {
+    if (!force) {
+      const raw = localStorage.getItem(CATALOG_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.fetchedAt && Date.now() - parsed.fetchedAt < CATALOG_TTL_MS) {
+          return parsed.catalog || null;
+        }
+      }
+    }
+    const snap = await getDoc(doc(db, 'meta', 'catalog'));
+    if (snap.exists()) {
+      const catalog = snap.data()?.catalog || null;
+      if (catalog) {
+        localStorage.setItem(
+          CATALOG_CACHE_KEY,
+          JSON.stringify({ catalog, fetchedAt: Date.now() })
+        );
+      }
+      return catalog;
+    }
+  } catch {
+    // Silencieux hors-ligne ou si Firestore n'est pas configuré
+  }
+  return null;
+}
+
+export async function saveCloudCatalog(catalogData) {
+  if (!isAdminUser()) {
+    throw new Error('Seul le compte administrateur peut publier le catalogue sur le Cloud.');
+  }
+  await setDoc(doc(db, 'meta', 'catalog'), {
+    catalog: catalogData,
+    updatedAt: Date.now()
+  });
+  try {
+    localStorage.setItem(
+      CATALOG_CACHE_KEY,
+      JSON.stringify({ catalog: catalogData, fetchedAt: Date.now() })
+    );
+  } catch {
+    // Ignore
   }
 }

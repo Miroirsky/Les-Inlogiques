@@ -2,6 +2,38 @@
    LES INLOGIQUES — Éditeur immersif style site + Drag & Drop + Split-View
    ========================================================================== */
 
+/* Barre rapide de bascule Mode Éditeur (visible uniquement pour nigan.midi@gmail.com) */
+.admin-mode-bar {
+  padding: 8px 10px 0;
+}
+
+.admin-mode-toggle-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-medium);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.admin-mode-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--border-strong);
+}
+
+.admin-mode-toggle-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+
 .admin-mini-add {
   width: 22px;
   height: 22px;

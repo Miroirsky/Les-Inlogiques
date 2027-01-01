@@ -4,9 +4,10 @@
 
 **Les Inlogiques** est une plateforme personnelle de découverte et de divertissement pensée comme une **galerie / magazine créatif** au ton complice et légèrement décalé : jeux en ligne, expériences interactives, outils brillants, sites singuliers, vidéos marquantes et trouvailles insolites.
 
-Elle fusionne deux principes ergonomiques forts :
-- **Navigation latérale façon ChatGPT** : barre gauche sombre, rétractable, recherche instantanée (`Ctrl+K`), catégories & sous-catégories dépliables, filtres *Humeur & temps dispo*, bouton **« Surprends-moi »** et bloc profil en bas de sidebar.
-- **Immersion éditoriale façon Netflix** : bannière Hero rotative avec **couleur d'accent dynamique**, rangées horizontales défilables, formats de cartes mixtes selon la catégorie (`16:9`, `1:1`, `3:4`), survol ultra-minimaliste et modales détaillées avec URL partageable (`#/item/<slug>`) et algorithme de **« Pépites similaires »**.
+Elle fusionne deux principes ergonomiques forts dans **un seul et unique site (`index.html`)** :
+- **Navigation latérale façon ChatGPT** : barre gauche sombre, rétractable, recherche instantanée (`Ctrl+K`), **Ma Liste**, **Le Labo**, bouton **« Surprends-moi »**, formulaire **« Suggérer une pépite »**, catégories & sous-catégories dépliables, filtres *Humeur & temps dispo* et bloc profil en bas de sidebar.
+- **Immersion éditoriale façon Netflix + Split-View à droite** : bannière Hero rotative avec **couleur d'accent dynamique**, rangée **« Pour toi »** et catégories triées par un **algorithme intelligent 100 % local**, formats de cartes mixtes (`16:9`, `1:1`, `3:4`), et **panneau latéral droit en Split-View** pour consulter (ou éditer !) les pépites tout en gardant un œil sur le catalogue.
+- **Mode Éditeur intégré au compte administrateur (`nigan.midi@gmail.com`)** : plus de fichier `admin.html` séparé ! Dès que tu es connecté avec ton compte administrateur, un bouton **« Passer en Mode Éditeur »** apparaît dans la sidebar pour tout modifier en direct (Drag & Drop, double-clic sur place, ajout d'images WebP, modération du Labo, sauvegarde Cloud + fichiers locaux).
 
 ---
 
@@ -14,13 +15,11 @@ Elle fusionne deux principes ergonomiques forts :
 
 | Brique | Choix | Pourquoi ce choix |
 | :--- | :--- | :--- |
-| **Frontend** | HTML5 + CSS3 + JS (ES Modules) | Architecture légère, rapide, zéro framework lourd et 100 % statique pour GitHub Pages. |
-| **Bundler / Dev** | Vite 6 | Démarrage instantané en local, build propre, exclusion stricte de `admin.html` en production. |
-| **Données** | JSON (`public/data/content.json`) | Éditable sans backend, versionnable avec Git, rapide à servir en statique. |
-| **Authentification & Social** | Firebase Auth + Cloud Firestore (`les-inlogiques`) | Auth e-mail/invité + Firestore ultra-économe : **1 seul doc agrégé** (`meta/stats`) pour toutes les notes 5★/réactions, **Ma Liste** synchronisée et **Le Labo** communautaire. |
+| **Frontend** | HTML5 + CSS3 + JS moderne | Architecture légère, rapide, zéro framework lourd, fonctionne aussi bien par double-clic (`file://`) que sur GitHub Pages. |
+| **Bundler** | Vite / esbuild (`scripts/build.mjs`) | Génère un bundle IIFE autonome sans erreur CORS en `file://` ainsi que le dossier `dist/` pour GitHub Pages. |
+| **Authentification & Social** | Firebase Auth + Cloud Firestore (`les-inlogiques`) | Auth e-mail/invité + Firestore ultra-économe : **1 doc agrégé** `meta/stats` (notes 5★ & réactions), **1 doc** `meta/catalog` (modifications Cloud de l'admin), **Ma Liste** et **Le Labo**. |
 | **Algorithme intelligent** | `recommender.js` (100 % `localStorage`) | Tri personnalisé automatique (*Pour toi*, rotation fraîcheur, affinité tags/humeurs) sans consommer la moindre requête serveur. |
-| **Éditeur immersif local** | `admin.html` + File System Access API | Interface identique au site en Split-View à droite, Drag & Drop complet (cartes, catégories, Hero, images WebP), édition au double-clic et modération du Labo. |
-| **Déploiement** | GitHub Pages + GitHub Actions | Hébergement gratuit, fiable et automatisé à chaque `git push` sur `main`. |
+| **Mode Éditeur intégré** | `editor.js` + File System Access API | Déverrouillé uniquement pour `nigan.midi@gmail.com` : Drag & Drop complet, double-clic éditable, conversion WebP + accent auto, double sauvegarde Cloud + disque local. |
 
 ---
 
@@ -28,84 +27,38 @@ Elle fusionne deux principes ergonomiques forts :
 
 ```mermaid
 flowchart LR
-  subgraph Local["Environnement local uniquement"]
-    Admin["admin.html (ignoré par Git)"]
-    FS["File System Access API + IndexedDB"]
-    ImgTools["Conversion WebP + Couleur d'accent"]
-    Admin --> ImgTools --> FS
+  subgraph Client["Navigateur (index.html — Visiteur & Mode Éditeur)"]
+    App["app.js"]
+    UI["ui.js + navigation.js + search.js (Split-View)"]
+    Rec["recommender.js (100% localStorage)"]
+    Editor["editor.js (Déverrouillé si nigan.midi@gmail.com)"]
+    App --> UI
+    App --> Rec
+    App --> Editor
   end
 
-  subgraph Repo["Dépôt Git & Fichiers statiques"]
-    JSON["public/data/content.json"]
+  subgraph LocalFiles["Fichiers du projet"]
+    JSON["public/data/content.json + content.js"]
     Assets["public/assets/images/*"]
   end
 
-  FS -->|Sauvegarde directe| JSON
-  FS -->|Écriture WebP| Assets
-
-  subgraph Public["Site public (GitHub Pages)"]
-    Index["index.html"]
-    App["src/js/app.js"]
-    UI["ui.js + navigation.js + search.js"]
-    Content["content.js (Similarité & Résolution)"]
-    Auth["auth.js + firebase.js"]
-    Index --> App
-    App --> UI
-    App --> Content
-    App --> Auth
+  subgraph Firebase["Firebase (les-inlogiques)"]
+    Auth["Firebase Auth"]
+    Catalog["Firestore: meta/catalog"]
+    Stats["Firestore: meta/stats (Notes 5★ & Réactions)"]
+    Lab["Firestore: suggestions (Le Labo)"]
+    Users["Firestore: users/{uid} (Ma Liste)"]
   end
 
-  JSON --> Content
-  Assets --> UI
-  Auth -.->|Auth uniquement v1| Firebase["Firebase Auth (les-inlogiques)"]
-```
-
----
-
-## Structure du projet
-
-```text
-Les Inlogiques/
-├── index.html                    # Site public
-├── admin.html                    # Éditeur administrateur local (IGNORÉ par Git & exclu de dist/)
-├── .gitignore                    # Exclut admin.html, node_modules/, dist/
-├── package.json
-├── vite.config.js                # Config GitHub Pages (base: './', build index.html uniquement)
-├── .github/workflows/deploy.yml  # Déploiement automatique GitHub Pages
-├── public/
-│   ├── data/content.json         # Source unique des contenus, catégories, humeurs et slogan
-│   └── assets/
-│       ├── images/               # Couvertures locales (SVG / WebP)
-│       └── icons/favicon.svg
-└── src/
-    ├── js/
-    │   ├── app.js                # Point d'entrée site public & routeur hash (#/item/slug)
-    │   ├── content.js            # Chargement JSON, filtres, accent dynamique, algo de similarité
-    │   ├── navigation.js         # Sidebar ChatGPT (catégories/sous-catégories, humeurs, drawer)
-    │   ├── ui.js                 # Hero, rangées Netflix, vues grille, modale détaillée
-    │   ├── search.js             # Palette de recherche instantanée (Ctrl+K)
-    │   ├── icons.js              # Icônes SVG légères
-    │   ├── firebase.js           # Configuration Firebase Auth (projet les-inlogiques)
-    │   ├── auth.js               # Modale et profil Auth (E-mail/MDP, Invité, Déconnexion)
-    │   └── admin/
-    │       ├── admin.js          # Studio 3 zones + aperçu live + drag & drop
-    │       ├── fs-storage.js     # File System Access API + IndexedDB + secours téléchargement
-    │       └── image-tools.js    # Redimensionnement WebP + extraction couleur dominante
-    └── styles/
-        ├── main.css              # Thème anthracite, typographie éditoriale, accent dynamique
-        ├── components.css        # Sidebar, Hero, cartes, modales, recherche, auth
-        └── admin.css             # Styles du Studio Admin
-```
-
----
-
-## Prérequis & Installation
-
-- **Node.js** 20+ (recommandé : Node 22/24) et **npm**
-- Navigateur basé sur Chromium (**Chrome, Edge, Brave, Opera**) recommandé pour la sauvegarde directe sur disque dans `admin.html`
-
-```bash
-npm install
+  JSON --> App
+  Editor -->|File System Access API / Export| JSON
+  Editor -->|WebP optimisé| Assets
+  Editor -->|Publication directe| Catalog
+  Catalog --> App
+  UI <--> Stats
+  UI <--> Lab
+  UI <--> Users
+  App <--> Auth
 ```
 
 ---
@@ -113,81 +66,47 @@ npm install
 ## Lancement local
 
 ### Option 1 : Ouverture directe sans serveur (double-clic)
+Double-cliquez simplement sur **`index.html`** depuis l'explorateur Windows !
 
-Vous pouvez ouvrir directement les deux fichiers depuis l'explorateur Windows, **sans lancer aucun serveur** :
-- **Site public** : double-cliquez sur `index.html`
-- **Studio administrateur local** : double-cliquez sur `admin.html`
-
-> **Note sur la sauvegarde en `file://`** : par sécurité, Chrome/Edge limitent l'écriture directe sur disque (`File System Access API`) aux origines `localhost` / `https`. En double-clic direct (`file://`), le bouton **Sauvegarder** télécharge automatiquement `content.json`, `content.js` et vos nouvelles images WebP. Si vous souhaitez l'écriture directe en 1 clic sur le disque, utilisez l'Option 2 (`npm run dev`).
-
-### Option 2 : Serveur local Vite (écriture directe sur disque en 1 clic)
-
+### Option 2 : Serveur de développement Vite
 ```bash
+npm install
 npm run dev
 ```
 
-- **Site public** : `http://localhost:5173/`
-- **Studio administrateur local** : `http://localhost:5173/admin.html`
+> Si vous modifiez le code source dans `src/`, lancez `npm run build` pour regénérer le bundle autonome (`public/assets/bundles/`) et le dossier `dist/`.
 
-> Si vous modifiez le code source dans `src/`, relancez `npm run build` pour regénérer les bundles autonomes utilisés par le double-clic (`file://`) et le dossier `dist/`.
+---
 
-### 2. Utiliser le Studio Admin & sauvegarder sur disque
+## Utiliser le Mode Éditeur
 
-1. Ouvrez `http://localhost:5173/admin.html` dans Chrome / Edge / Brave / Opera.
-2. Cliquez sur **« Ouvrir le dossier projet »** dans la colonne de gauche et sélectionnez le dossier racine `Les Inlogiques`. *(À la prochaine visite, le bouton « Reconnecter en 1 clic » mémorisé via IndexedDB vous évitera de parcourir vos dossiers.)*
-3. Modifiez ou ajoutez vos pépites, glissez-déposez vos images (conversion WebP + couleur d'accent automatiques), réorganisez vos catégories ou le Hero, et testez le rendu avec **« Prévisualiser »**.
-4. Cliquez sur **« Sauvegarder (Ctrl+S) »** : `public/data/content.json` et les nouvelles images dans `public/assets/images/` sont écrits directement sur votre disque.
-5. Vérifiez le rendu sur le site public, puis publiez vos changements avec Git :
-
-```bash
-git add public/
-git commit -m "Ajout de nouvelles pépites"
-git push
-```
-
-> **Mode de secours** : si vous ouvrez `admin.html` dans un navigateur ne supportant pas la File System Access API (ex. Firefox/Safari), le bouton *Sauvegarder* télécharge automatiquement `content.json` et les nouvelles images afin que vous puissiez les copier manuellement dans `public/`.
+1. Ouvrez le site (`index.html` en local ou votre URL GitHub Pages).
+2. En bas à gauche de la barre latérale, connectez-vous avec votre compte administrateur **`nigan.midi@gmail.com`**.
+3. Cliquez sur **« Passer en Mode Éditeur »** (au-dessus de votre profil ou dans le menu profil) :
+   - **Double-cliquez** sur n'importe quel texte (titre, accroche, description, avis dans le panneau droit, ou même le nom et le slogan du site en haut à gauche) pour le modifier sur place.
+   - Cliquez sur **« Modifier »** en haut du panneau droit pour éditer les liens, tags, humeurs, badges et galerie.
+   - **Glissez-déposez (Drag & Drop)** :
+     - Une carte vers une catégorie / sous-catégorie de la sidebar ou une rangée pour la reclasser.
+     - Une carte sur la bannière **Hero** pour l'ajouter aux *Pépites à la une* (et réordonnez les pastilles du Hero).
+     - Les catégories et sous-catégories dans la sidebar pour changer leur ordre.
+     - Un fichier image depuis votre PC directement sur une carte ou sur la couverture à droite (conversion WebP + extraction automatique de la couleur d'accent).
+   - Ouvrez **« Le Labo (Modération) »** pour promouvoir en 1 clic les trouvailles de vos amis (avec mention *« Déniché par [Pseudo] »*).
+4. Appuyez sur **« Sauvegarder (Ctrl+S) »** : vos changements sont publiés en direct sur le Cloud Firestore (`meta/catalog`) **et** écrits dans vos fichiers locaux si vous avez lié le dossier du projet.
 
 ---
 
 ## Configuration Firebase (Authentication & Cloud Firestore)
 
-Le site utilise le projet Firebase `les-inlogiques` pour l'authentification et les fonctionnalités sociales légères (**Le Labo**, **Notes 5★**, **Réactions rapides** et **Ma Liste**), tandis que tout le profil comportemental de l'algorithme reste **100 % local (`localStorage`)**.
-
-### 1. Authentication
-Dans la [Console Firebase](https://console.firebase.google.com/) → **Authentication** :
-1. **Sign-in method** : activez **Adresse e-mail / Mot de passe** et **Anonyme**.
-2. **Settings → Authorized domains** : vérifiez `localhost` et ajoutez `<votre-pseudo>.github.io`.
-
-### 2. Cloud Firestore (Mode gratuit Spark — architecture ultra-économe)
-Dans la Console Firebase → **Firestore Database** :
-1. Cliquez sur **Créer une base de données** (mode production, région `eur3` ou `europe-west`).
-2. Ouvrez l'onglet **Règles (Rules)** et collez le contenu du fichier [`firestore.rules`](./firestore.rules) présent à la racine du projet, puis cliquez sur **Publier**.
-   - Ces règles autorisent tout visiteur à lire les notes publiques (`meta/stats`) et Le Labo (`suggestions`), réservent les votes/propositions aux comptes e-mail connectés, et verrouillent la suppression/promotion du Labo sur votre compte administrateur (`nigan.midi@gmail.com`).
+1. Dans la [Console Firebase](https://console.firebase.google.com/) (`les-inlogiques`) → **Authentication → Sign-in method** :
+   - Activez **Adresse e-mail / Mot de passe** et **Anonyme**.
+   - Ajoutez `<votre-pseudo>.github.io` dans **Settings → Authorized domains**.
+2. Dans **Firestore Database** :
+   - Créez la base de données (mode production).
+   - Dans l'onglet **Règles (Rules)**, collez le contenu de [`firestore.rules`](./firestore.rules) et cliquez sur **Publier**. *(Seul `nigan.midi@gmail.com` est autorisé à écrire dans `meta/catalog` et à supprimer/promouvoir les propositions du Labo.)*
 
 ---
 
 ## Publication sur GitHub Pages
 
-Le workflow `.github/workflows/deploy.yml` est prêt à l'emploi :
-
-1. Poussez le dépôt sur GitHub (branche `main`). `admin.html` est automatiquement ignoré par `.gitignore`.
-2. Sur GitHub, allez dans **Settings → Pages → Build and deployment → Source** et choisissez **GitHub Actions**.
-3. À chaque `git push` sur `main`, GitHub Actions exécute `npm run build` (qui compile **uniquement** `index.html`, sans jamais inclure `admin.html`) et déploie le dossier `dist/`.
-
-Pour tester le build de production localement avant de pousser :
-
-```bash
-npm run build
-npm run preview
-```
-
----
-
-## Feuille de route
-
-- [x] Socle visuel Netflix × ChatGPT + accent dynamique + formats de cartes mixtes
-- [x] Vrai Split-View à droite (site public & éditeur) avec URL partageable (`#/item/<slug>`)
-- [x] Algorithme de recommandation intelligent 100 % local (`Pour toi`, tri auto des catégories, rotation fraîcheur)
-- [x] Recherche instantanée (`Ctrl+K`) + filtres Humeur + bouton *Surprends-moi*
-- [x] Système social ultra-économe : **Le Labo** (propositions + votes *Pour / Bof* + mention *Déniché par*), **Notes 5★**, **Réactions rapides** et **Ma Liste** synchronisée
-- [x] Éditeur immersif local (`admin.html`) style site : Drag & Drop complet, double-clic éditable sur place, modération du Labo et sauvegarde disque
+1. Poussez le dépôt sur GitHub (`main`).
+2. Dans **Settings → Pages → Source**, sélectionnez **GitHub Actions** (le workflow `.github/workflows/deploy.yml` compile et déploie automatiquement `dist/`).
