@@ -39,7 +39,12 @@ window.__LES_INLOGIQUES_DATA__ = {
       "icon": "play",
       "description": "",
       "cardFormat": "16:9",
-      "subcategories": []
+      "subcategories": [
+        {
+          "id": "sub-y0u6",
+          "name": "Roblox"
+        }
+      ]
     },
     {
       "id": "cat-uwb7",
@@ -47,7 +52,32 @@ window.__LES_INLOGIQUES_DATA__ = {
       "icon": "sparkles",
       "description": "",
       "cardFormat": "16:9",
-      "subcategories": []
+      "subcategories": [
+        {
+          "id": "sub-ym13",
+          "name": "Action/Aventure"
+        },
+        {
+          "id": "sub-yoc7",
+          "name": "SF"
+        },
+        {
+          "id": "sub-ywib",
+          "name": "Romance"
+        },
+        {
+          "id": "sub-z14a",
+          "name": "Animation"
+        },
+        {
+          "id": "sub-zldz",
+          "name": "Marvel/DC"
+        },
+        {
+          "id": "sub-0bgm",
+          "name": "Horreur"
+        }
+      ]
     },
     {
       "id": "cat-v7bc",
@@ -67,14 +97,27 @@ window.__LES_INLOGIQUES_DATA__ = {
         {
           "id": "sub-wcgw",
           "name": "Mouvements G-Tag"
+        }
+      ]
+    },
+    {
+      "id": "cat-ztpx",
+      "name": "Séries",
+      "icon": "sparkles",
+      "description": "",
+      "cardFormat": "16:9",
+      "subcategories": [
+        {
+          "id": "sub-zyjk",
+          "name": "SF"
         },
         {
-          "id": "sub-wsh0",
-          "name": "Be The Monster"
+          "id": "sub-0029",
+          "name": "Horreur"
         },
         {
-          "id": "sub-x11m",
-          "name": "Survie"
+          "id": "sub-02u5",
+          "name": "Action/Aventure"
         }
       ]
     }
