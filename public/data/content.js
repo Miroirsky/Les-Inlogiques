@@ -6,78 +6,76 @@ window.__LES_INLOGIQUES_DATA__ = {
     "defaultAccent": "#E07A5F"
   },
   "moods": [
-    { "id": "5-min", "label": "5 min à tuer", "icon": "zap" },
-    { "id": "detendre", "label": "Se détendre", "icon": "feather" },
-    { "id": "reflechir", "label": "Réfléchir", "icon": "compass" },
-    { "id": "rire", "label": "Rire", "icon": "smile" },
-    { "id": "creer", "label": "Créer", "icon": "sparkles" }
+    {
+      "id": "5-min",
+      "label": "5 min à tuer",
+      "icon": "zap"
+    },
+    {
+      "id": "detendre",
+      "label": "Se détendre",
+      "icon": "feather"
+    },
+    {
+      "id": "reflechir",
+      "label": "Réfléchir",
+      "icon": "compass"
+    },
+    {
+      "id": "rire",
+      "label": "Rire",
+      "icon": "smile"
+    },
+    {
+      "id": "creer",
+      "label": "Créer",
+      "icon": "sparkles"
+    }
   ],
   "categories": [
     {
-      "id": "jeux",
+      "id": "cat-ukmk",
       "name": "Jeux",
-      "icon": "gamepad",
-      "description": "Des jeux navigateur brillants, immédiats et impossibles à lâcher.",
-      "cardFormat": "16:9",
-      "subcategories": [
-        { "id": "reflexion", "name": "Réflexion & Alchimie" },
-        { "id": "arcade", "name": "Détente & Arcade" },
-        { "id": "multijoueur", "name": "Entre amis" }
-      ]
-    },
-    {
-      "id": "experiences",
-      "name": "Expériences interactives",
-      "icon": "globe",
-      "description": "Des terrains d'exploration sensoriels, musicaux et contemplatifs.",
-      "cardFormat": "16:9",
-      "subcategories": [
-        { "id": "son", "name": "Son & Musique" },
-        { "id": "voyage", "name": "Voyage & Contemplation" }
-      ]
-    },
-    {
-      "id": "outils",
-      "name": "Outils",
-      "icon": "wrench",
-      "description": "Des utilitaires web si bien pensés qu'ils remplacent des logiciels entiers.",
-      "cardFormat": "1:1",
-      "subcategories": [
-        { "id": "creation", "name": "Création & Design" },
-        { "id": "image", "name": "Image & Optimisation" }
-      ]
-    },
-    {
-      "id": "sites",
-      "name": "Sites",
-      "icon": "book",
-      "description": "Des lieux uniques sur Internet où l'on perd joyeusement la notion du temps.",
-      "cardFormat": "3:4",
-      "subcategories": [
-        { "id": "culture", "name": "Culture & Essais visuels" },
-        { "id": "exploration", "name": "Curiosités du monde" }
-      ]
-    },
-    {
-      "id": "videos",
-      "name": "Vidéos",
       "icon": "play",
-      "description": "Des vidéos marquantes qui méritent vraiment tes dix prochaines minutes.",
+      "description": "",
       "cardFormat": "16:9",
-      "subcategories": [
-        { "id": "vulgarisation", "name": "Science & Philosophie" },
-        { "id": "histoires", "name": "Histoires du web" }
-      ]
+      "subcategories": []
     },
     {
-      "id": "insolites",
-      "name": "Insolites",
+      "id": "cat-uwb7",
+      "name": "Films",
       "icon": "sparkles",
-      "description": "L'essence même des Inlogiques : brillant, absurde ou délicieusement étrange.",
-      "cardFormat": "3:4",
+      "description": "",
+      "cardFormat": "16:9",
+      "subcategories": []
+    },
+    {
+      "id": "cat-v7bc",
+      "name": "Sites",
+      "icon": "sparkles",
+      "description": "",
+      "cardFormat": "16:9",
+      "subcategories": []
+    },
+    {
+      "id": "cat-vb18",
+      "name": "VR",
+      "icon": "sparkles",
+      "description": "",
+      "cardFormat": "16:9",
       "subcategories": [
-        { "id": "absurde", "name": "Absurde & Hasard" },
-        { "id": "vertige", "name": "Vertiges visuels" }
+        {
+          "id": "sub-wcgw",
+          "name": "Mouvements G-Tag"
+        },
+        {
+          "id": "sub-wsh0",
+          "name": "Be The Monster"
+        },
+        {
+          "id": "sub-x11m",
+          "name": "Survie"
+        }
       ]
     }
   ],
@@ -99,8 +97,18 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "jeux",
       "subcategoryId": "reflexion",
-      "tags": ["alchimie", "infini", "créatif", "solo", "addictif"],
-      "moods": ["5-min", "rire", "creer"],
+      "tags": [
+        "alchimie",
+        "infini",
+        "créatif",
+        "solo",
+        "addictif"
+      ],
+      "moods": [
+        "5-min",
+        "rire",
+        "creer"
+      ],
       "accentColor": "#F59E0B",
       "image": "assets/images/infinite-craft.svg",
       "gallery": [
@@ -127,8 +135,17 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "jeux",
       "subcategoryId": "arcade",
-      "tags": ["3d", "zen", "conduite", "infini", "webgl"],
-      "moods": ["detendre", "5-min"],
+      "tags": [
+        "3d",
+        "zen",
+        "conduite",
+        "infini",
+        "webgl"
+      ],
+      "moods": [
+        "detendre",
+        "5-min"
+      ],
       "accentColor": "#38BDF8",
       "image": "assets/images/slow-roads.svg",
       "gallery": [
@@ -155,8 +172,17 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "jeux",
       "subcategoryId": "multijoueur",
-      "tags": ["multijoueur", "dessin", "soirée", "amis", "rapide"],
-      "moods": ["rire", "creer"],
+      "tags": [
+        "multijoueur",
+        "dessin",
+        "soirée",
+        "amis",
+        "rapide"
+      ],
+      "moods": [
+        "rire",
+        "creer"
+      ],
       "accentColor": "#FB7185",
       "image": "assets/images/skribbl-io.svg",
       "gallery": [
@@ -183,8 +209,17 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "experiences",
       "subcategoryId": "son",
-      "tags": ["musique", "monde", "direct", "globe", "contemplatif"],
-      "moods": ["detendre", "5-min"],
+      "tags": [
+        "musique",
+        "monde",
+        "direct",
+        "globe",
+        "contemplatif"
+      ],
+      "moods": [
+        "detendre",
+        "5-min"
+      ],
       "accentColor": "#34D399",
       "image": "assets/images/radio-garden.svg",
       "gallery": [
@@ -211,8 +246,18 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "experiences",
       "subcategoryId": "son",
-      "tags": ["musique", "clavier", "animation", "créatif", "minimaliste"],
-      "moods": ["5-min", "creer", "detendre"],
+      "tags": [
+        "musique",
+        "clavier",
+        "animation",
+        "créatif",
+        "minimaliste"
+      ],
+      "moods": [
+        "5-min",
+        "creer",
+        "detendre"
+      ],
       "accentColor": "#EC4899",
       "image": "assets/images/patatap.svg",
       "gallery": [
@@ -239,8 +284,16 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "experiences",
       "subcategoryId": "voyage",
-      "tags": ["voyage", "fenêtre", "calme", "monde", "contemplatif"],
-      "moods": ["detendre"],
+      "tags": [
+        "voyage",
+        "fenêtre",
+        "calme",
+        "monde",
+        "contemplatif"
+      ],
+      "moods": [
+        "detendre"
+      ],
       "accentColor": "#A78BFA",
       "image": "assets/images/window-swap.svg",
       "gallery": [
@@ -267,8 +320,17 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "outils",
       "subcategoryId": "creation",
-      "tags": ["schéma", "dessin", "collaboratif", "productivité", "open-source"],
-      "moods": ["creer", "reflechir"],
+      "tags": [
+        "schéma",
+        "dessin",
+        "collaboratif",
+        "productivité",
+        "open-source"
+      ],
+      "moods": [
+        "creer",
+        "reflechir"
+      ],
       "accentColor": "#818CF8",
       "image": "assets/images/excalidraw.svg",
       "gallery": [
@@ -295,8 +357,16 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "outils",
       "subcategoryId": "image",
-      "tags": ["image", "webp", "compression", "web", "confidentialité"],
-      "moods": ["creer"],
+      "tags": [
+        "image",
+        "webp",
+        "compression",
+        "web",
+        "confidentialité"
+      ],
+      "moods": [
+        "creer"
+      ],
       "accentColor": "#F472B6",
       "image": "assets/images/squoosh.svg",
       "gallery": [
@@ -323,8 +393,16 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "outils",
       "subcategoryId": "creation",
-      "tags": ["design", "retouche", "image", "psd", "créatif"],
-      "moods": ["creer"],
+      "tags": [
+        "design",
+        "retouche",
+        "image",
+        "psd",
+        "créatif"
+      ],
+      "moods": [
+        "creer"
+      ],
       "accentColor": "#14B8A6",
       "image": "assets/images/photopea.svg",
       "gallery": [
@@ -351,8 +429,17 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "sites",
       "subcategoryId": "culture",
-      "tags": ["culture", "data", "design", "essais", "interactif"],
-      "moods": ["reflechir", "detendre"],
+      "tags": [
+        "culture",
+        "data",
+        "design",
+        "essais",
+        "interactif"
+      ],
+      "moods": [
+        "reflechir",
+        "detendre"
+      ],
       "accentColor": "#F97316",
       "image": "assets/images/the-pudding.svg",
       "gallery": [
@@ -379,8 +466,17 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "sites",
       "subcategoryId": "exploration",
-      "tags": ["voyage", "monde", "curiosités", "culture", "carte"],
-      "moods": ["reflechir", "5-min"],
+      "tags": [
+        "voyage",
+        "monde",
+        "curiosités",
+        "culture",
+        "carte"
+      ],
+      "moods": [
+        "reflechir",
+        "5-min"
+      ],
       "accentColor": "#D97706",
       "image": "assets/images/atlas-obscura.svg",
       "gallery": [
@@ -407,8 +503,17 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "https://www.youtube.com/embed/MBRqu0YOH14",
       "categoryId": "videos",
       "subcategoryId": "vulgarisation",
-      "tags": ["philosophie", "science", "animation", "youtube", "culte"],
-      "moods": ["reflechir", "detendre"],
+      "tags": [
+        "philosophie",
+        "science",
+        "animation",
+        "youtube",
+        "culte"
+      ],
+      "moods": [
+        "reflechir",
+        "detendre"
+      ],
       "accentColor": "#60A5FA",
       "image": "assets/images/kurzgesagt.svg",
       "gallery": [
@@ -435,8 +540,17 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "insolites",
       "subcategoryId": "absurde",
-      "tags": ["absurde", "aléatoire", "humour", "rapide", "culte"],
-      "moods": ["5-min", "rire"],
+      "tags": [
+        "absurde",
+        "aléatoire",
+        "humour",
+        "rapide",
+        "culte"
+      ],
+      "moods": [
+        "5-min",
+        "rire"
+      ],
       "accentColor": "#E879F9",
       "image": "assets/images/the-useless-web.svg",
       "gallery": [
@@ -463,8 +577,18 @@ window.__LES_INLOGIQUES_DATA__ = {
       "embedUrl": "",
       "categoryId": "insolites",
       "subcategoryId": "vertige",
-      "tags": ["océan", "science", "interactif", "curiosités", "scroll"],
-      "moods": ["5-min", "reflechir", "detendre"],
+      "tags": [
+        "océan",
+        "science",
+        "interactif",
+        "curiosités",
+        "scroll"
+      ],
+      "moods": [
+        "5-min",
+        "reflechir",
+        "detendre"
+      ],
       "accentColor": "#0EA5E9",
       "image": "assets/images/the-deep-sea.svg",
       "gallery": [
