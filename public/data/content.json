@@ -126,12 +126,46 @@
     }
   ],
   "featuredIds": [
-    "infinite-craft",
-    "radio-garden",
-    "slow-roads",
-    "excalidraw"
+    "florr-io"
   ],
   "items": [
+    {
+      "id": "florr-io",
+      "slug": "florr-io",
+      "title": "Florr.io",
+      "tagline": "Un mmo-rpg, mais tu es une fleur.",
+      "description": "Un super mmo-rpg web ou tu es une fleur, et tu combat des insects (le jeu a bcp de contenue, 100h+)",
+      "editorialNote": "",
+      "discoveredBy": "Miroirsky",
+      "url": "https://florr.io",
+      "embedUrl": "",
+      "categoryId": "cat-ukmk",
+      "subcategoryId": "sub-8d3h",
+      "tags": [
+        "Gratuit",
+        "MMORPG",
+        "WEB",
+        "Nature",
+        "Survie"
+      ],
+      "moods": [
+        "5-min"
+      ],
+      "accentColor": "#FFE660",
+      "image": "assets/images/florr-io-f1gg.webp",
+      "gallery": [
+        "assets/images/florr-io-f1gg.webp"
+      ],
+      "badges": {
+        "accountRequired": false,
+        "language": "FR / EN",
+        "pricing": "Gratuit",
+        "mobileFriendly": true
+      },
+      "rating": "Pépite",
+      "status": "published",
+      "createdAt": "2027-01-01"
+    },
     {
       "id": "infinite-craft",
       "slug": "infinite-craft",

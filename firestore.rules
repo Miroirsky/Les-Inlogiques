@@ -13,28 +13,65 @@ service cloud.firestore {
         && request.auth.token.email == 'nigan.midi@gmail.com';
     }
 
+    function isNotBanned() {
+      return isAdmin()
+        || !exists(/databases/$(database)/documents/bannedUsers/$(request.auth.uid));
+    }
+
+    function isActiveMember() {
+      return isSignedInEmailUser() && isNotBanned();
+    }
+
     // 1. Catalogue officiel synchronisé en direct par l'admin en Mode Éditeur
     match /meta/catalog {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // 2. Document unique agrégé des notes 5★ et réactions rapides (1 lecture pour tout le site)
+    // 2. Document unique agrégé des notes 5★ et réactions rapides
     match /meta/stats {
       allow read: if true;
-      allow write: if isSignedInEmailUser();
+      allow write: if isActiveMember();
     }
 
-    // 3. Document personnel de chaque membre connecté (Ma Liste, ses notes, ses votes Labo)
+    // 3. Profils publics des membres (pseudo, bio, date, visibles dans l'annuaire et au clic)
+    match /profiles/{userId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        || (isActiveMember() && request.auth.uid == userId);
+      allow delete: if isAdmin()
+        || (request.auth != null && request.auth.uid == userId);
+    }
+
+    // 4. Comptes supprimés / révoqués par l'administrateur
+    match /bannedUsers/{userId} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == userId);
+      allow write: if isAdmin();
+    }
+
+    // 5. Document personnel privé de chaque membre (Ma Liste, notes, réactions)
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == userId);
+      allow write: if isAdmin() || (isActiveMember() && request.auth.uid == userId);
+      allow delete: if isAdmin() || (request.auth != null && request.auth.uid == userId);
     }
 
-    // 4. Le Labo : propositions de pépites par les amis connectés
+    // 6. Retouches des champs non obligatoires par l'auteur sur ses pépites promues au catalogue
+    match /itemAuthorEdits/{itemId} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        || (isActiveMember()
+            && request.resource.data.authorUid == request.auth.uid
+            && (!resource.exists || resource.data.authorUid == request.auth.uid));
+      allow delete: if isAdmin()
+        || (isActiveMember() && resource.data.authorUid == request.auth.uid);
+    }
+
+    // 7. Le Labo : propositions de pépites par les membres
     match /suggestions/{suggestionId} {
       allow read: if true;
 
-      allow create: if isSignedInEmailUser()
+      allow create: if isActiveMember()
         && request.resource.data.authorUid == request.auth.uid
         && request.resource.data.title is string
         && request.resource.data.title.size() >= 2
@@ -42,10 +79,20 @@ service cloud.firestore {
         && request.resource.data.url is string
         && request.resource.data.url.matches('^https?://.*');
 
-      allow update: if isSignedInEmailUser();
+      // Mise à jour :
+      // - L'admin peut tout modifier (champs obligatoires comme non obligatoires)
+      // - L'auteur ou un membre actif peut voter / modifier uniquement si les champs obligatoires
+      //   (url, title, categoryId, tagline, authorUid) restent intacts !
+      allow update: if isAdmin()
+        || (isActiveMember()
+            && request.resource.data.authorUid == resource.data.authorUid
+            && request.resource.data.url == resource.data.url
+            && request.resource.data.title == resource.data.title
+            && request.resource.data.categoryId == resource.data.categoryId
+            && request.resource.data.tagline == resource.data.tagline);
 
       allow delete: if isAdmin()
-        || (isSignedInEmailUser() && resource.data.authorUid == request.auth.uid);
+        || (isActiveMember() && resource.data.authorUid == request.auth.uid);
     }
   }
 }

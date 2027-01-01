@@ -967,6 +967,7 @@ async function promoteSuggestion(suggestionId) {
     description: sug.description || sug.tagline || '',
     editorialNote: '',
     discoveredBy: sug.authorName || 'Ami',
+    discoveredByUid: sug.authorUid || '',
     url: sug.url,
     embedUrl: '',
     categoryId: cat?.id || '',
@@ -1766,10 +1767,11 @@ export function renderEditorAll() {
   if (ed.drawerType) renderRightDrawer();
 }
 
-export async function initEditorModule({ getData, setData, onToast }) {
+export async function initEditorModule({ getData, setData, onToast, onOpenMembersFromEditor }) {
   ed.getData = getData;
   ed.setData = setData;
   ed.onToast = onToast;
+  ed.onOpenMembersFromEditor = onOpenMembersFromEditor;
 
   if (ed.initializedDom) return;
   ed.initializedDom = true;
@@ -1804,6 +1806,10 @@ export async function initEditorModule({ getData, setData, onToast }) {
   document.getElementById('admin-nav-lab')?.addEventListener('click', () => {
     ed.view = 'lab';
     renderEditorAll();
+  });
+
+  document.getElementById('admin-nav-members')?.addEventListener('click', () => {
+    ed.onOpenMembersFromEditor?.();
   });
 
   document.getElementById('admin-add-cat-btn')?.addEventListener('click', () => {

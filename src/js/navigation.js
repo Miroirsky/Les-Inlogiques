@@ -18,6 +18,7 @@ export function initSidebarControls(state, callbacks) {
   const navHomeBtn = document.getElementById('nav-home');
   const navMyListBtn = document.getElementById('nav-mylist');
   const navLabBtn = document.getElementById('nav-lab');
+  const navMembersBtn = document.getElementById('nav-members');
   const navSurpriseBtn = document.getElementById('nav-surprise-btn');
   const navSuggestBtn = document.getElementById('nav-suggest-btn');
 
@@ -59,6 +60,11 @@ export function initSidebarControls(state, callbacks) {
     closeMobileDrawer();
   });
 
+  navMembersBtn?.addEventListener('click', () => {
+    callbacks.onNavigateMembers();
+    closeMobileDrawer();
+  });
+
   navSurpriseBtn?.addEventListener('click', () => {
     callbacks.onSurprise();
     closeMobileDrawer();
@@ -81,6 +87,7 @@ export function renderSidebar(data, state, callbacks) {
   const navMyListBtn = document.getElementById('nav-mylist');
   const navMyListCount = document.getElementById('nav-mylist-count');
   const navLabBtn = document.getElementById('nav-lab');
+  const navMembersBtn = document.getElementById('nav-members');
 
   if (brandNameEl) brandNameEl.textContent = data.site.name;
   if (brandSloganEl) brandSloganEl.textContent = data.site.slogan;
@@ -88,6 +95,7 @@ export function renderSidebar(data, state, callbacks) {
   navHomeBtn?.classList.toggle('is-active', state.view === 'home');
   navMyListBtn?.classList.toggle('is-active', state.view === 'mylist');
   navLabBtn?.classList.toggle('is-active', state.view === 'lab');
+  navMembersBtn?.classList.toggle('is-active', state.view === 'members' || state.view === 'profile');
 
   if (navMyListCount) {
     navMyListCount.textContent = String(getLocalFavorites().length);

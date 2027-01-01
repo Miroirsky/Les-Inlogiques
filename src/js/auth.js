@@ -159,6 +159,14 @@ export function initAuthUI(onToast, options = {}) {
                   : ''
               }
               ${
+                isSignedIn && !isGuest && options.onOpenMyProfile
+                  ? `<button class="profile-popover-item" type="button" data-auth-action="my-profile">
+                      ${renderIcon('user', 15)}
+                      <span>Mon profil &amp; mes publications</span>
+                    </button>`
+                  : ''
+              }
+              ${
                 isAdmin && options.onToggleEditor
                   ? `<button class="profile-popover-item" type="button" data-auth-action="toggle-editor">
                       ${renderIcon('edit', 15)}
@@ -209,6 +217,12 @@ export function initAuthUI(onToast, options = {}) {
 
     footerEl.querySelector('[data-auth-action="login"]')?.addEventListener('click', () => {
       openAuthModal('login');
+    });
+
+    footerEl.querySelector('[data-auth-action="my-profile"]')?.addEventListener('click', () => {
+      popoverOpen = false;
+      renderFooter();
+      if (currentUser) options.onOpenMyProfile?.(currentUser.uid, getUserDisplayName(currentUser));
     });
 
     footerEl.querySelector('[data-auth-action="toggle-editor"]')?.addEventListener('click', () => {
