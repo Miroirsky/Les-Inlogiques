@@ -111,7 +111,15 @@ npm install
 
 ## Lancement local
 
-### 1. Lancer le serveur de développement
+### Option 1 : Ouverture directe sans serveur (double-clic)
+
+Vous pouvez ouvrir directement les deux fichiers depuis l'explorateur Windows, **sans lancer aucun serveur** :
+- **Site public** : double-cliquez sur `index.html`
+- **Studio administrateur local** : double-cliquez sur `admin.html`
+
+> **Note sur la sauvegarde en `file://`** : par sécurité, Chrome/Edge limitent l'écriture directe sur disque (`File System Access API`) aux origines `localhost` / `https`. En double-clic direct (`file://`), le bouton **Sauvegarder** télécharge automatiquement `content.json`, `content.js` et vos nouvelles images WebP. Si vous souhaitez l'écriture directe en 1 clic sur le disque, utilisez l'Option 2 (`npm run dev`).
+
+### Option 2 : Serveur local Vite (écriture directe sur disque en 1 clic)
 
 ```bash
 npm run dev
@@ -119,6 +127,8 @@ npm run dev
 
 - **Site public** : `http://localhost:5173/`
 - **Studio administrateur local** : `http://localhost:5173/admin.html`
+
+> Si vous modifiez le code source dans `src/`, relancez `npm run build` pour regénérer les bundles autonomes utilisés par le double-clic (`file://`) et le dossier `dist/`.
 
 ### 2. Utiliser le Studio Admin & sauvegarder sur disque
 

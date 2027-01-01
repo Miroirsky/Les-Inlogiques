@@ -5,6 +5,8 @@ dist/
 
 # Éditeur administrateur local privé (ne jamais publier sur GitHub / GitHub Pages)
 admin.html
+public/assets/bundles/admin.js
+public/assets/bundles/admin.css
 
 # Environnement & secrets locaux
 .env

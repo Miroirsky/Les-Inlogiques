@@ -8,15 +8,16 @@
       name="description"
       content="Plateforme personnelle de découverte et de divertissement : jeux en ligne, expériences interactives, outils brillants, vidéos et curiosités du web."
     />
-    <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="./public/assets/icons/favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <link rel="stylesheet" href="./public/assets/bundles/app.css" />
   </head>
-  <body>
+  <body data-public-prefix="./public/">
     <div id="app-shell" class="app-shell">
       <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
@@ -126,6 +127,7 @@
     <!-- Notifications toast -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-    <script type="module" src="/src/js/app.js"></script>
+    <script src="./public/data/content.js"></script>
+    <script defer src="./public/assets/bundles/app.js"></script>
   </body>
 </html>

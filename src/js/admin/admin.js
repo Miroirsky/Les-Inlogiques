@@ -79,7 +79,10 @@ function updateFsStatusUi() {
   const pickBtn = document.getElementById('fs-pick-btn');
 
   if (!isFileSystemAccessSupported()) {
-    statusEl.textContent = 'Mode secours (téléchargement JSON/images) — navigateur sans File System Access API.';
+    const isFile = window.location.protocol === 'file:';
+    statusEl.textContent = isFile
+      ? 'Ouvert en fichier local (file://) : le bouton Sauvegarder télécharge content.json, content.js et vos nouvelles images.'
+      : 'Mode secours (téléchargement JSON/JS/images) — navigateur sans File System Access API.';
     statusEl.classList.remove('is-connected');
     reconnectBtn.hidden = true;
     pickBtn.hidden = true;

@@ -6,7 +6,7 @@
   "description": "Plateforme personnelle de découverte et de divertissement — La crème de la crème du web, sans la logique.",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/build.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

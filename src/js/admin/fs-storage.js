@@ -9,7 +9,11 @@ const STORE_NAME = 'handles';
 const HANDLE_KEY = 'project-root';
 
 export function isFileSystemAccessSupported() {
-  return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
+  return (
+    typeof window !== 'undefined' &&
+    window.isSecureContext &&
+    typeof window.showDirectoryPicker === 'function'
+  );
 }
 
 function openHandlesDb() {
@@ -120,24 +124,34 @@ export async function saveProjectToDisk(rootHandle, data, pendingImagesMap) {
     }
   }
 
-  // 2. Écrire public/data/content.json
+  // 2. Écrire public/data/content.json ET public/data/content.js (pour l'ouverture directe en file://)
+  const jsonText = JSON.stringify(data, null, 2) + '\n';
+  const jsText = `// Généré automatiquement par Les Inlogiques — permet l'ouverture directe sans serveur (file://)\nwindow.__LES_INLOGIQUES_DATA__ = ${jsonText.trimEnd()};\n`;
+
   const dataDir = await getSubDirectory(rootHandle, ['public', 'data'], true);
+
   const jsonHandle = await dataDir.getFileHandle('content.json', { create: true });
-  const writable = await jsonHandle.createWritable();
-  await writable.write(JSON.stringify(data, null, 2) + '\n');
-  await writable.close();
+  const writableJson = await jsonHandle.createWritable();
+  await writableJson.write(jsonText);
+  await writableJson.close();
+
+  const jsHandle = await dataDir.getFileHandle('content.js', { create: true });
+  const writableJs = await jsHandle.createWritable();
+  await writableJs.write(jsText);
+  await writableJs.close();
 
   return { ok: true, writtenImages };
 }
 
 /**
- * Mode de secours pour les navigateurs sans File System Access API (ex. Firefox / Safari)
+ * Mode de secours pour les navigateurs sans File System Access API (ou ouverture en file://)
  */
 export function downloadFallbackFiles(data, pendingImagesMap) {
-  const jsonBlob = new Blob([JSON.stringify(data, null, 2) + '\n'], {
-    type: 'application/json'
-  });
-  triggerDownload(jsonBlob, 'content.json');
+  const jsonText = JSON.stringify(data, null, 2) + '\n';
+  const jsText = `// Généré automatiquement par Les Inlogiques — permet l'ouverture directe sans serveur (file://)\nwindow.__LES_INLOGIQUES_DATA__ = ${jsonText.trimEnd()};\n`;
+
+  triggerDownload(new Blob([jsonText], { type: 'application/json' }), 'content.json');
+  triggerDownload(new Blob([jsText], { type: 'application/javascript' }), 'content.js');
 
   if (pendingImagesMap && pendingImagesMap.size > 0) {
     for (const [relativePath, blob] of pendingImagesMap.entries()) {

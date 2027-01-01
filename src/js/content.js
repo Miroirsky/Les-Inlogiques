@@ -2,14 +2,35 @@
  * Gestion des données JSON, résolution des médias et algorithme de similarité
  */
 
-export async function loadContentData() {
-  const url = `${import.meta.env.BASE_URL}data/content.json`;
-  const response = await fetch(url, { cache: 'no-cache' });
-  if (!response.ok) {
-    throw new Error(`Impossible de charger les données (${response.status})`);
+export function getPublicPrefix() {
+  if (typeof document !== 'undefined' && document.body?.dataset?.publicPrefix) {
+    return document.body.dataset.publicPrefix;
   }
-  const data = await response.json();
-  return normalizeData(data);
+  return './';
+}
+
+export async function loadContentData() {
+  const prefix = getPublicPrefix();
+  const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
+
+  if (isFileProtocol && window.__LES_INLOGIQUES_DATA__) {
+    return normalizeData(structuredClone(window.__LES_INLOGIQUES_DATA__));
+  }
+
+  try {
+    const url = `${prefix}data/content.json`;
+    const response = await fetch(url, { cache: 'no-cache' });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    return normalizeData(data);
+  } catch (err) {
+    if (typeof window !== 'undefined' && window.__LES_INLOGIQUES_DATA__) {
+      return normalizeData(structuredClone(window.__LES_INLOGIQUES_DATA__));
+    }
+    throw new Error(`Impossible de charger les données (${err.message})`);
+  }
 }
 
 export function normalizeData(raw) {
@@ -116,7 +137,7 @@ export function resolveAssetUrl(src) {
   if (!src) return '';
   if (/^(https?:|data:|blob:)/i.test(src)) return src;
   const clean = src.replace(/^\.?\//, '');
-  return `${import.meta.env.BASE_URL}${clean}`;
+  return `${getPublicPrefix()}${clean}`;
 }
 
 /**
