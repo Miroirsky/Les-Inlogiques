@@ -17,8 +17,9 @@ Elle fusionne deux principes ergonomiques forts :
 | **Frontend** | HTML5 + CSS3 + JS (ES Modules) | Architecture légère, rapide, zéro framework lourd et 100 % statique pour GitHub Pages. |
 | **Bundler / Dev** | Vite 6 | Démarrage instantané en local, build propre, exclusion stricte de `admin.html` en production. |
 | **Données** | JSON (`public/data/content.json`) | Éditable sans backend, versionnable avec Git, rapide à servir en statique. |
-| **Authentification** | Firebase Authentication (`les-inlogiques`) | E-mail / mot de passe (connexion, inscription, réinitialisation) + Mode invité anonyme, sans stockage de données personnelles en v1. |
-| **Studio Admin local** | `admin.html` + File System Access API | Édition visuelle 3 zones avec conversion WebP, extraction de couleur d'accent et écriture directe sur le disque local. |
+| **Authentification & Social** | Firebase Auth + Cloud Firestore (`les-inlogiques`) | Auth e-mail/invité + Firestore ultra-économe : **1 seul doc agrégé** (`meta/stats`) pour toutes les notes 5★/réactions, **Ma Liste** synchronisée et **Le Labo** communautaire. |
+| **Algorithme intelligent** | `recommender.js` (100 % `localStorage`) | Tri personnalisé automatique (*Pour toi*, rotation fraîcheur, affinité tags/humeurs) sans consommer la moindre requête serveur. |
+| **Éditeur immersif local** | `admin.html` + File System Access API | Interface identique au site en Split-View à droite, Drag & Drop complet (cartes, catégories, Hero, images WebP), édition au double-clic et modération du Labo. |
 | **Déploiement** | GitHub Pages + GitHub Actions | Hébergement gratuit, fiable et automatisé à chaque `git push` sur `main`. |
 
 ---
@@ -148,19 +149,20 @@ git push
 
 ---
 
-## Configuration Firebase Authentication
+## Configuration Firebase (Authentication & Cloud Firestore)
 
-Le site utilise le projet Firebase `les-inlogiques` uniquement pour **Firebase Authentication** (aucun Firestore ni Storage en v1).
+Le site utilise le projet Firebase `les-inlogiques` pour l'authentification et les fonctionnalités sociales légères (**Le Labo**, **Notes 5★**, **Réactions rapides** et **Ma Liste**), tandis que tout le profil comportemental de l'algorithme reste **100 % local (`localStorage`)**.
 
+### 1. Authentication
 Dans la [Console Firebase](https://console.firebase.google.com/) → **Authentication** :
-1. **Sign-in method** : activez uniquement :
-   - **Adresse e-mail / Mot de passe**
-   - **Anonyme** *(pour le mode invité)*
-2. **Settings → Authorized domains** : ajoutez vos domaines autorisés :
-   - `localhost` (déjà présent par défaut)
-   - `<votre-pseudo>.github.io` (et votre domaine personnalisé si vous en ajoutez un)
+1. **Sign-in method** : activez **Adresse e-mail / Mot de passe** et **Anonyme**.
+2. **Settings → Authorized domains** : vérifiez `localhost` et ajoutez `<votre-pseudo>.github.io`.
 
-> La configuration cliente présente dans `src/js/firebase.js` est publique par conception Firebase ; ne stockez jamais de clés privées ou de comptes de service dans le dépôt Git.
+### 2. Cloud Firestore (Mode gratuit Spark — architecture ultra-économe)
+Dans la Console Firebase → **Firestore Database** :
+1. Cliquez sur **Créer une base de données** (mode production, région `eur3` ou `europe-west`).
+2. Ouvrez l'onglet **Règles (Rules)** et collez le contenu du fichier [`firestore.rules`](./firestore.rules) présent à la racine du projet, puis cliquez sur **Publier**.
+   - Ces règles autorisent tout visiteur à lire les notes publiques (`meta/stats`) et Le Labo (`suggestions`), réservent les votes/propositions aux comptes e-mail connectés, et verrouillent la suppression/promotion du Labo sur votre compte administrateur (`nigan.midi@gmail.com`).
 
 ---
 
@@ -181,14 +183,11 @@ npm run preview
 
 ---
 
-## Feuille de route (évolutions futures)
+## Feuille de route
 
 - [x] Socle visuel Netflix × ChatGPT + accent dynamique + formats de cartes mixtes
-- [x] Modale détaillée partageable (`#/item/<slug>`) + algorithme de pépites similaires
+- [x] Vrai Split-View à droite (site public & éditeur) avec URL partageable (`#/item/<slug>`)
+- [x] Algorithme de recommandation intelligent 100 % local (`Pour toi`, tri auto des catégories, rotation fraîcheur)
 - [x] Recherche instantanée (`Ctrl+K`) + filtres Humeur + bouton *Surprends-moi*
-- [x] Authentification Firebase (E-mail/MDP + Invité anonyme)
-- [x] Studio Admin local (`admin.html`) + sauvegarde disque File System Access API
-- [ ] Liste personnelle de favoris (« Ma Liste »)
-- [ ] Formulaire de proposition de pépites par les amis
-- [ ] Réactions / votes entre amis sur chaque pépite
-- [ ] Suivi « Déjà testé / À tester »
+- [x] Système social ultra-économe : **Le Labo** (propositions + votes *Pour / Bof* + mention *Déniché par*), **Notes 5★**, **Réactions rapides** et **Ma Liste** synchronisée
+- [x] Éditeur immersif local (`admin.html`) style site : Drag & Drop complet, double-clic éditable sur place, modération du Labo et sauvegarde disque
