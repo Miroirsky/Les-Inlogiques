@@ -136,7 +136,7 @@ window.__LES_INLOGIQUES_DATA__ = {
       "title": "Florr.io",
       "tagline": "Un mmo-rpg, mais tu es une fleur.",
       "description": "Un super mmo-rpg web ou tu es une fleur, et tu combat des insects (le jeu a bcp de contenue, 100h+)",
-      "editorialNote": "",
+      "editorialNote": "Tu démarre totalement nul puis finis par terrasser des populations entière d'insectes juste pour avoir une pétale rare.",
       "discoveredBy": "Miroirsky",
       "url": "https://florr.io",
       "embedUrl": "",
