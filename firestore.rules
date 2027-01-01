@@ -1,0 +1,49 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedInEmailUser() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isAdmin() {
+      return isSignedInEmailUser()
+        && request.auth.token.email == 'nigan.midi@gmail.com';
+    }
+
+    // 1. Document unique agrégé des notes 5★ et réactions rapides (1 lecture pour tout le site)
+    match /meta/stats {
+      allow read: if true;
+      allow write: if isSignedInEmailUser();
+    }
+
+    // 2. Document personnel de chaque membre connecté (Ma Liste, ses notes, ses votes Labo)
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // 3. Le Labo : propositions de pépites par les amis connectés
+    match /suggestions/{suggestionId} {
+      allow read: if true;
+
+      // Création réservée aux utilisateurs connectés par e-mail (anti-spam)
+      allow create: if isSignedInEmailUser()
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 2
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.url is string
+        && request.resource.data.url.matches('^https?://.*');
+
+      // Mise à jour autorisée aux membres e-mail (votes Pour / Bof) ou à l'admin
+      allow update: if isSignedInEmailUser();
+
+      // Suppression / promotion réservée exclusivement à l'administrateur (nigan.midi@gmail.com)
+      // ou à l'auteur de la proposition
+      allow delete: if isAdmin()
+        || (isSignedInEmailUser() && resource.data.authorUid == request.auth.uid);
+    }
+  }
+}

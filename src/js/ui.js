@@ -1,9 +1,9 @@
 /**
- * Rendu du site public :
- * - Hero éditorial (carrousel + accent dynamique)
- * - Rangées horizontales Netflix avec formats de cartes mixtes (16:9 / 1:1 / 3:4)
- * - Vues dédiées Catégorie / Sous-catégorie / Humeur avec filtres par tags
- * - Modale fiche détaillée (galerie, aperçu YouTube, avis éditorial, pépites similaires)
+ * Rendu du site public v2 :
+ * - Hero éditorial + rangée personnalisée « Pour toi » + rangées triées par l'algorithme local
+ * - Vues Catégorie (avec sélecteur de tri), Humeur, Ma Liste et Le Labo (propositions & votes)
+ * - Panneau latéral droit en Split-View (notes 5★, réactions rapides, Ma Liste, mention Déniché par)
+ * - Modale « Suggérer une pépite » (formulaire 30s + bouton « + Plus de détails »)
  */
 
 import { renderIcon } from './icons.js';
@@ -16,10 +16,34 @@ import {
   getFeaturedItems,
   getItemsByCategory,
   getItemsByMood,
+  getPublishedItems,
   getSimilarItems,
   getSubcategoryById,
   resolveAssetUrl
 } from './content.js';
+import {
+  getCardSmartHint,
+  getForYouItems,
+  getLocalFavorites,
+  getUserItemRating,
+  getUserItemReactions,
+  isItemFavorite,
+  recordItemOpened,
+  sortItemsForUser
+} from './recommender.js';
+import {
+  QUICK_REACTIONS,
+  fetchLabSuggestions,
+  getGlobalStats,
+  getItemPublicStats,
+  isEmailAuthenticatedUser,
+  rateCatalogItem,
+  submitLabSuggestion,
+  toggleFavoriteItem,
+  toggleItemReaction,
+  voteLabSuggestion
+} from './social.js';
+import { auth } from './firebase.js';
 
 let heroInterval = null;
 
@@ -42,15 +66,18 @@ function getGridRatioClass(format) {
   return '';
 }
 
-export function renderCardHtml(item, category) {
+export function renderCardHtml(item, category, state) {
   const format = category?.cardFormat || '16:9';
   const ratioClass = getCardRatioClass(format);
   const sub = getSubcategoryById(category, item.subcategoryId);
+  const isSelected = state?.openItemSlug === item.slug;
+  const smartHint = getCardSmartHint(item, getGlobalStats());
 
-  return `<button class="card ${ratioClass}" type="button" data-open-item="${escapeHtml(item.slug)}">
+  return `<button class="card ${ratioClass} ${isSelected ? 'is-selected' : ''}" type="button" data-open-item="${escapeHtml(item.slug)}">
     <div class="card-media">
       <img src="${escapeHtml(resolveAssetUrl(item.image))}" alt="${escapeHtml(item.title)}" loading="lazy" />
       ${item.rating ? `<span class="card-rating-pill">${escapeHtml(item.rating)}</span>` : ''}
+      ${smartHint ? `<span class="card-hint-pill">${escapeHtml(smartHint)}</span>` : ''}
     </div>
     <div class="card-body">
       <h3 class="card-title">${escapeHtml(item.title)}</h3>
@@ -65,20 +92,53 @@ export function renderCardHtml(item, category) {
 
 export function renderHomeView(container, data, state, callbacks) {
   stopHeroRotation();
+  const stats = getGlobalStats();
   const featured = getFeaturedItems(data);
   if (state.heroIndex >= featured.length) state.heroIndex = 0;
 
   const currentHero = featured[state.heroIndex];
-  if (currentHero) {
+  if (currentHero && !state.openItemSlug) {
     applyDynamicAccent(currentHero.accentColor || data.site.defaultAccent);
   }
 
   const heroHtml = currentHero ? renderHeroHtml(data, currentHero, featured, state.heroIndex) : '';
 
+  // Rangée intelligente « Pour toi » tout en haut
+  const forYouItems = getForYouItems(getPublishedItems(data), stats, 8);
+  const forYouRowHtml =
+    forYouItems.length > 0
+      ? `<section class="content-row" aria-label="Pour toi">
+          <div class="row-header">
+            <div class="row-heading">
+              <h2 class="row-title">Pour toi</h2>
+              <span class="row-subtitle">Sélection intelligente adaptée à tes découvertes et aux notes des amis.</span>
+            </div>
+            <div class="row-header-actions">
+              <button class="icon-btn icon-btn--ghost" type="button" data-scroll-row="foryou" data-dir="-1" aria-label="Défiler à gauche">
+                ${renderIcon('chevronLeft', 16)}
+              </button>
+              <button class="icon-btn icon-btn--ghost" type="button" data-scroll-row="foryou" data-dir="1" aria-label="Défiler à droite">
+                ${renderIcon('chevronRight', 16)}
+              </button>
+            </div>
+          </div>
+          <div class="row-track" data-track-id="foryou">
+            ${forYouItems
+              .map((item) => {
+                const cat = getCategoryById(data, item.categoryId);
+                return renderCardHtml(item, { ...cat, cardFormat: '16:9' }, state);
+              })
+              .join('')}
+          </div>
+        </section>`
+      : '';
+
+  // Rangées par catégorie (ordre des catégories défini par l'admin, pépites triées par l'algorithme)
   const rowsHtml = data.categories
     .map((cat) => {
-      const items = getItemsByCategory(data, cat.id);
-      if (items.length === 0) return '';
+      const rawItems = getItemsByCategory(data, cat.id);
+      if (rawItems.length === 0) return '';
+      const items = sortItemsForUser(rawItems, 'auto', stats);
       return `<section class="content-row" aria-label="${escapeHtml(cat.name)}">
         <div class="row-header">
           <div class="row-heading">
@@ -96,18 +156,18 @@ export function renderHomeView(container, data, state, callbacks) {
           </div>
         </div>
         <div class="row-track" data-track-id="${escapeHtml(cat.id)}">
-          ${items.map((item) => renderCardHtml(item, cat)).join('')}
+          ${items.map((item) => renderCardHtml(item, cat, state)).join('')}
         </div>
       </section>`;
     })
     .join('');
 
-  container.innerHTML = `${heroHtml}<div class="rows-container">${rowsHtml}</div>`;
+  container.innerHTML = `${heroHtml}<div class="rows-container">${forYouRowHtml}${rowsHtml}</div>`;
   bindHomeInteractions(container, data, state, featured, callbacks);
 
   if (featured.length > 1) {
     heroInterval = setInterval(() => {
-      if (state.view !== 'home' || !document.getElementById('detail-modal-overlay').hidden) return;
+      if (state.view !== 'home' || state.openItemSlug) return;
       state.heroIndex = (state.heroIndex + 1) % featured.length;
       updateHeroInPlace(container, data, state, featured, callbacks);
     }, 9000);
@@ -117,6 +177,7 @@ export function renderHomeView(container, data, state, callbacks) {
 function renderHeroHtml(data, item, featured, activeIndex) {
   const cat = getCategoryById(data, item.categoryId);
   const sub = getSubcategoryById(cat, item.subcategoryId);
+  const pStats = getItemPublicStats(item.id);
 
   return `<section class="hero" id="hero-banner">
     <div class="hero-bg">
@@ -131,11 +192,12 @@ function renderHeroHtml(data, item, featured, activeIndex) {
       <p class="hero-tagline">${escapeHtml(item.tagline)}</p>
       <div class="hero-meta">
         ${item.rating ? `<span class="badge badge--accent">${escapeHtml(item.rating)}</span>` : ''}
+        ${pStats.count > 0 ? `<span class="badge">${pStats.average.toFixed(1)} ★ (${pStats.count})</span>` : ''}
         ${item.badges?.pricing ? `<span class="badge">${escapeHtml(item.badges.pricing)}</span>` : ''}
         ${item.badges?.language ? `<span class="badge">${escapeHtml(item.badges.language)}</span>` : ''}
       </div>
       <div class="hero-actions">
-        <a class="btn btn--primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+        <a class="btn btn--primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" data-hero-visit="${escapeHtml(item.id)}">
           <span>Découvrir</span>
           ${renderIcon('external', 15)}
         </a>
@@ -172,7 +234,9 @@ function updateHeroInPlace(container, data, state, featured, callbacks) {
   const heroEl = container.querySelector('#hero-banner');
   const nextItem = featured[state.heroIndex];
   if (!heroEl || !nextItem) return;
-  applyDynamicAccent(nextItem.accentColor || data.site.defaultAccent);
+  if (!state.openItemSlug) {
+    applyDynamicAccent(nextItem.accentColor || data.site.defaultAccent);
+  }
   heroEl.outerHTML = renderHeroHtml(data, nextItem, featured, state.heroIndex);
   bindHeroEvents(container, data, state, featured, callbacks);
 }
@@ -180,6 +244,12 @@ function updateHeroInPlace(container, data, state, featured, callbacks) {
 function bindHeroEvents(container, data, state, featured, callbacks) {
   const heroEl = container.querySelector('#hero-banner');
   if (!heroEl) return;
+
+  heroEl.querySelector('[data-hero-visit]')?.addEventListener('click', (e) => {
+    const id = e.currentTarget.dataset.heroVisit;
+    const item = data.items.find((i) => i.id === id);
+    if (item) recordItemOpened(item);
+  });
 
   heroEl.querySelector('[data-open-item]')?.addEventListener('click', (e) => {
     callbacks.onOpenItem(e.currentTarget.dataset.openItem);
@@ -229,42 +299,52 @@ export function renderCategoryView(container, data, state, callbacks) {
 
   const sub = getSubcategoryById(category, state.activeSubcategoryId);
   const baseItems = getItemsByCategory(data, category.id, state.activeSubcategoryId);
-
   const allTags = [...new Set(baseItems.flatMap((i) => i.tags || []))].sort();
-  const filteredItems = state.activeTag
+
+  const tagFiltered = state.activeTag
     ? baseItems.filter((i) => (i.tags || []).includes(state.activeTag))
     : baseItems;
 
-  if (filteredItems[0]?.accentColor) {
-    applyDynamicAccent(filteredItems[0].accentColor);
+  const sortedItems = sortItemsForUser(tagFiltered, state.sortMode || 'auto', getGlobalStats());
+
+  if (sortedItems[0]?.accentColor && !state.openItemSlug) {
+    applyDynamicAccent(sortedItems[0].accentColor);
   }
 
   const gridRatioClass = getGridRatioClass(category.cardFormat);
 
   container.innerHTML = `<section class="catalog-view">
     <header class="catalog-header">
-      <div class="catalog-kicker">${sub ? escapeHtml(category.name) : 'Catégorie'} · ${filteredItems.length} pépite${filteredItems.length > 1 ? 's' : ''}</div>
+      <div class="catalog-kicker">${sub ? escapeHtml(category.name) : 'Catégorie'} · ${sortedItems.length} pépite${sortedItems.length > 1 ? 's' : ''}</div>
       <h1 class="catalog-title">${escapeHtml(sub ? sub.name : category.name)}</h1>
       <p class="catalog-desc">${escapeHtml(category.description || '')}</p>
     </header>
 
-    ${
-      allTags.length > 0
-        ? `<div class="filter-bar" role="group" aria-label="Filtrer par tag">
-            <button class="filter-chip ${!state.activeTag ? 'is-active' : ''}" type="button" data-filter-tag="">Tous</button>
-            ${allTags
-              .map(
-                (tag) => `<button class="filter-chip ${state.activeTag === tag ? 'is-active' : ''}" type="button" data-filter-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`
-              )
-              .join('')}
-          </div>`
-        : ''
-    }
+    <div class="catalog-toolbar">
+      <div class="filter-bar" style="margin-bottom:0;" role="group" aria-label="Filtrer par tag">
+        <button class="filter-chip ${!state.activeTag ? 'is-active' : ''}" type="button" data-filter-tag="">Tous</button>
+        ${allTags
+          .map(
+            (tag) => `<button class="filter-chip ${state.activeTag === tag ? 'is-active' : ''}" type="button" data-filter-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</button>`
+          )
+          .join('')}
+      </div>
+
+      <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--text-muted);">
+        <span>Tri :</span>
+        <select id="catalog-sort-select" class="sort-select">
+          <option value="auto" ${state.sortMode === 'auto' ? 'selected' : ''}>Pour toi (Auto)</option>
+          <option value="rating" ${state.sortMode === 'rating' ? 'selected' : ''}>Mieux notées ★</option>
+          <option value="recent" ${state.sortMode === 'recent' ? 'selected' : ''}>Récents</option>
+          <option value="alpha" ${state.sortMode === 'alpha' ? 'selected' : ''}>A – Z</option>
+        </select>
+      </label>
+    </div>
 
     ${
-      filteredItems.length > 0
+      sortedItems.length > 0
         ? `<div class="catalog-grid ${gridRatioClass}">
-            ${filteredItems.map((item) => renderCardHtml(item, category)).join('')}
+            ${sortedItems.map((item) => renderCardHtml(item, category, state)).join('')}
           </div>`
         : `<div class="empty-state">Aucune pépite ne correspond à ce filtre pour le moment.</div>`
     }
@@ -280,6 +360,11 @@ export function renderCategoryView(container, data, state, callbacks) {
       renderCategoryView(container, data, state, callbacks);
     });
   });
+
+  container.querySelector('#catalog-sort-select')?.addEventListener('change', (e) => {
+    state.sortMode = e.target.value;
+    renderCategoryView(container, data, state, callbacks);
+  });
 }
 
 export function renderMoodView(container, data, state, callbacks) {
@@ -290,14 +375,14 @@ export function renderMoodView(container, data, state, callbacks) {
     return;
   }
 
-  const items = getItemsByMood(data, mood.id);
-  if (items[0]?.accentColor) applyDynamicAccent(items[0].accentColor);
+  const items = sortItemsForUser(getItemsByMood(data, mood.id), 'auto', getGlobalStats());
+  if (items[0]?.accentColor && !state.openItemSlug) applyDynamicAccent(items[0].accentColor);
 
   container.innerHTML = `<section class="catalog-view">
     <header class="catalog-header">
       <div class="catalog-kicker">Humeur &amp; temps dispo · ${items.length} pépite${items.length > 1 ? 's' : ''}</div>
       <h1 class="catalog-title">${escapeHtml(mood.label)}</h1>
-      <p class="catalog-desc">Sélection transversale de pépites calibrées pour cette envie précise.</p>
+      <p class="catalog-desc">Sélection transversale triée selon tes affinités pour cette envie précise.</p>
     </header>
 
     ${
@@ -306,7 +391,7 @@ export function renderMoodView(container, data, state, callbacks) {
             ${items
               .map((item) => {
                 const cat = getCategoryById(data, item.categoryId);
-                return renderCardHtml(item, { ...cat, cardFormat: '16:9' });
+                return renderCardHtml(item, { ...cat, cardFormat: '16:9' }, state);
               })
               .join('')}
           </div>`
@@ -319,19 +404,173 @@ export function renderMoodView(container, data, state, callbacks) {
   });
 }
 
-export function openDetailModal(data, item, callbacks) {
-  const overlay = document.getElementById('detail-modal-overlay');
-  const modal = document.getElementById('detail-modal');
+export function renderMyListView(container, data, state, callbacks) {
+  stopHeroRotation();
+  const favIds = new Set(getLocalFavorites());
+  const items = getPublishedItems(data).filter((i) => favIds.has(i.id));
+
+  container.innerHTML = `<section class="catalog-view">
+    <header class="catalog-header">
+      <div class="catalog-kicker">Collection personnelle · ${items.length} pépite${items.length > 1 ? 's' : ''}</div>
+      <h1 class="catalog-title">Ma Liste</h1>
+      <p class="catalog-desc">Tes pépites mises de côté (${isEmailAuthenticatedUser() ? 'synchronisées avec ton compte' : 'sauvegardées sur cet appareil'}).</p>
+    </header>
+
+    ${
+      items.length > 0
+        ? `<div class="catalog-grid">
+            ${items
+              .map((item) => {
+                const cat = getCategoryById(data, item.categoryId);
+                return renderCardHtml(item, { ...cat, cardFormat: '16:9' }, state);
+              })
+              .join('')}
+          </div>`
+        : `<div class="empty-state">
+            <p style="margin-top:0;">Ta liste est encore vide.</p>
+            <p style="font-size:13.5px; color:var(--text-muted);">Clique sur « Ma Liste » dans la fiche d'une pépite pour la retrouver ici à tout moment.</p>
+          </div>`
+    }
+  </section>`;
+
+  container.querySelectorAll('[data-open-item]').forEach((card) => {
+    card.addEventListener('click', () => callbacks.onOpenItem(card.dataset.openItem));
+  });
+}
+
+export async function renderLabView(container, data, state, callbacks) {
+  stopHeroRotation();
+  container.innerHTML = `<section class="catalog-view">
+    <header class="catalog-header" style="display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px;">
+      <div>
+        <div class="catalog-kicker">Pré-publication communautaire</div>
+        <h1 class="catalog-title">Le Labo</h1>
+        <p class="catalog-desc">Les trouvailles proposées par les amis en attente de promotion officielle. Testez-les et votez « Pour » ou « Bof » !</p>
+      </div>
+      <button id="lab-suggest-cta" class="btn btn--primary" type="button">
+        ${renderIcon('plus', 15)}
+        <span>Suggérer une pépite</span>
+      </button>
+    </header>
+    <div id="lab-content-area"><div class="empty-state">Chargement des propositions du Labo...</div></div>
+  </section>`;
+
+  container.querySelector('#lab-suggest-cta')?.addEventListener('click', callbacks.onOpenSuggest);
+
+  const area = container.querySelector('#lab-content-area');
+  try {
+    const suggestions = await fetchLabSuggestions(true);
+    renderLabCards(area, suggestions, data, callbacks);
+  } catch (err) {
+    area.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderLabCards(area, suggestions, data, callbacks) {
+  if (!suggestions || suggestions.length === 0) {
+    area.innerHTML = `<div class="empty-state">
+      <p style="margin-top:0;">Aucune proposition en attente dans Le Labo.</p>
+      <p style="font-size:13.5px; color:var(--text-muted);">Soyez le premier à partager une pépite !</p>
+    </div>`;
+    return;
+  }
+
+  const sorted = [...suggestions].sort((a, b) => {
+    const scoreA = (a.upCount || 0) - (a.mehCount || 0);
+    const scoreB = (b.upCount || 0) - (b.mehCount || 0);
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+
+  const uid = auth.currentUser?.uid || '';
+
+  area.innerHTML = `<div class="lab-grid">
+    ${sorted
+      .map((sug) => {
+        const cat = getCategoryById(data, sug.categoryId);
+        const myVote = uid && sug.voters ? sug.voters[uid] : null;
+        return `<article class="lab-card">
+          <div>
+            <div class="catalog-kicker" style="margin-bottom:6px;">
+              ${escapeHtml(cat?.name || 'Découverte')} · Proposé par ${escapeHtml(sug.authorName || 'Ami')}
+            </div>
+            <h3 style="margin:0 0 6px; font-family:var(--font-display); font-size:26px; font-weight:400;">
+              ${escapeHtml(sug.title)}
+            </h3>
+            <p style="margin:0 0 12px; font-size:13.5px; color:var(--text-secondary);">
+              ${escapeHtml(sug.tagline || sug.description || '')}
+            </p>
+            ${
+              sug.tags?.length
+                ? `<div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px;">
+                    ${sug.tags.map((t) => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('')}
+                  </div>`
+                : ''
+            }
+          </div>
+
+          <div class="lab-votes-bar">
+            <div class="lab-vote-group">
+              <button class="lab-vote-btn ${myVote === 'up' ? 'is-up' : ''}" type="button" data-lab-vote="${escapeHtml(sug.id)}" data-choice="up">
+                ${renderIcon('thumbUp', 13)}
+                <span>Pour (${sug.upCount || 0})</span>
+              </button>
+              <button class="lab-vote-btn ${myVote === 'meh' ? 'is-meh' : ''}" type="button" data-lab-vote="${escapeHtml(sug.id)}" data-choice="meh">
+                ${renderIcon('thumbDown', 13)}
+                <span>Bof (${sug.mehCount || 0})</span>
+              </button>
+            </div>
+            <a class="btn btn--secondary btn--sm" href="${escapeHtml(sug.url)}" target="_blank" rel="noopener noreferrer">
+              <span>Tester</span>
+              ${renderIcon('external', 13)}
+            </a>
+          </div>
+        </article>`;
+      })
+      .join('')}
+  </div>`;
+
+  area.querySelectorAll('[data-lab-vote]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!isEmailAuthenticatedUser()) {
+        callbacks.onToast('Connecte-toi avec un compte e-mail pour voter dans Le Labo.', 'info');
+        callbacks.onRequireEmailAuth();
+        return;
+      }
+      try {
+        await voteLabSuggestion(btn.dataset.labVote, btn.dataset.choice);
+        const refreshed = await fetchLabSuggestions(false);
+        renderLabCards(area, refreshed, data, callbacks);
+      } catch (err) {
+        callbacks.onToast(err.message, 'error');
+      }
+    });
+  });
+}
+
+/* ==========================================================================
+   PANNEAU LATÉRAL DROIT EN SPLIT-VIEW (FICHE DÉTAILLÉE)
+   ========================================================================== */
+
+export function openDetailDrawer(data, item, callbacks) {
+  const shell = document.getElementById('app-shell');
+  const drawerContent = document.getElementById('detail-drawer-content');
   const cat = getCategoryById(data, item.categoryId);
   const sub = getSubcategoryById(cat, item.subcategoryId);
   const embedUrl = getEmbedUrl(item);
   const gallery = Array.isArray(item.gallery) && item.gallery.length > 0 ? item.gallery : [item.image];
-  const similar = getSimilarItems(data, item, 3);
+  const similar = getSimilarItems(data, item, 4);
 
   applyDynamicAccent(item.accentColor || data.site.defaultAccent);
 
+  const pStats = getItemPublicStats(item.id);
+  const myRating = getUserItemRating(item.id);
+  const myReactions = new Set(getUserItemReactions(item.id));
+  const isFav = isItemFavorite(item.id);
+
   const badges = [];
   if (item.rating) badges.push(`<span class="badge badge--accent">${renderIcon('star', 12)} ${escapeHtml(item.rating)}</span>`);
+  if (item.discoveredBy) badges.push(`<span class="badge">Déniché par ${escapeHtml(item.discoveredBy)}</span>`);
   if (item.badges?.pricing) badges.push(`<span class="badge">${escapeHtml(item.badges.pricing)}</span>`);
   if (item.badges?.language) badges.push(`<span class="badge">${escapeHtml(item.badges.language)}</span>`);
   if (typeof item.badges?.accountRequired === 'boolean') {
@@ -344,7 +583,7 @@ export function openDetailModal(data, item, callbacks) {
   let showingEmbed = false;
 
   function renderHeroMedia(imgSrc) {
-    const heroBox = modal.querySelector('#detail-hero-box');
+    const heroBox = drawerContent.querySelector('#detail-hero-box');
     if (!heroBox) return;
     if (showingEmbed && embedUrl) {
       heroBox.innerHTML = `<iframe src="${escapeHtml(embedUrl)}" title="${escapeHtml(item.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
@@ -353,19 +592,21 @@ export function openDetailModal(data, item, callbacks) {
     }
   }
 
-  modal.innerHTML = `
-    <button id="detail-close-btn" class="icon-btn detail-close" type="button" aria-label="Fermer la fiche">
-      ${renderIcon('close', 18)}
-    </button>
+  drawerContent.innerHTML = `
+    <div style="position:relative;">
+      <button id="detail-close-btn" class="icon-btn detail-close" type="button" aria-label="Fermer le panneau">
+        ${renderIcon('close', 18)}
+      </button>
 
-    <div id="detail-hero-box" class="detail-hero">
-      <img src="${escapeHtml(resolveAssetUrl(gallery[0]))}" alt="${escapeHtml(item.title)}" />
-      <div class="detail-hero-gradient"></div>
+      <div id="detail-hero-box" class="detail-hero">
+        <img src="${escapeHtml(resolveAssetUrl(gallery[0]))}" alt="${escapeHtml(item.title)}" />
+        <div class="detail-hero-gradient"></div>
+      </div>
     </div>
 
     ${
       gallery.length > 1
-        ? `<div class="detail-gallery-thumbs">
+        ? `<div class="detail-gallery-thumbs" style="padding:10px 22px 0;">
             ${gallery
               .map(
                 (src, idx) => `<button class="detail-thumb ${idx === 0 ? 'is-active' : ''}" type="button" data-gallery-src="${escapeHtml(src)}">
@@ -380,29 +621,66 @@ export function openDetailModal(data, item, callbacks) {
     <div class="detail-body">
       <div class="detail-header">
         <div>
-          <div class="catalog-kicker">${escapeHtml(cat?.name || '')}${sub ? ` · ${escapeHtml(sub.name)}` : ''}${item.createdAt ? ` · Ajouté le ${escapeHtml(formatDateFr(item.createdAt))}` : ''}</div>
+          <div class="catalog-kicker">${escapeHtml(cat?.name || '')}${sub ? ` · ${escapeHtml(sub.name)}` : ''}${item.createdAt ? ` · ${escapeHtml(formatDateFr(item.createdAt))}` : ''}</div>
           <h2 class="detail-title">${escapeHtml(item.title)}</h2>
           <p class="detail-tagline">${escapeHtml(item.tagline)}</p>
         </div>
       </div>
 
       <div class="detail-actions">
-        <a class="btn btn--primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+        <a id="detail-visit-link" class="btn btn--primary" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
           <span>Ouvrir la pépite</span>
           ${renderIcon('external', 15)}
         </a>
+        <button id="detail-fav-btn" class="btn btn--secondary" type="button">
+          ${renderIcon(isFav ? 'bookmarkFilled' : 'bookmark', 15)}
+          <span>${isFav ? 'Dans Ma Liste' : 'Ma Liste'}</span>
+        </button>
         ${
           embedUrl
-            ? `<button id="detail-toggle-embed" class="btn btn--secondary" type="button">
-                ${renderIcon('play', 14)}
-                <span>Aperçu intégré</span>
+            ? `<button id="detail-toggle-embed" class="btn btn--secondary btn--sm" type="button">
+                ${renderIcon('play', 13)}
+                <span>Aperçu</span>
               </button>`
             : ''
         }
-        <button id="detail-share-btn" class="btn btn--secondary" type="button">
-          ${renderIcon('link', 14)}
-          <span>Copier le lien</span>
+        <button id="detail-share-btn" class="icon-btn" type="button" title="Copier le lien partageable">
+          ${renderIcon('link', 15)}
         </button>
+      </div>
+
+      <!-- Bloc Notation 5★ + Réactions rapides -->
+      <div class="social-rating-box">
+        <div class="stars-row">
+          <div class="stars-interactive" role="group" aria-label="Noter sur 5 étoiles">
+            ${[1, 2, 3, 4, 5]
+              .map(
+                (n) => `<button class="star-btn ${n <= (myRating || Math.round(pStats.average)) ? 'is-filled' : ''}" type="button" data-rate-star="${n}" title="Noter ${n}/5">
+                  ${renderIcon(n <= (myRating || Math.round(pStats.average)) ? 'starFilled' : 'star', 18)}
+                </button>`
+              )
+              .join('')}
+          </div>
+          <div class="star-summary">
+            ${
+              pStats.count > 0
+                ? `<strong>${pStats.average.toFixed(1)} ★</strong> (${pStats.count} avis)${myRating ? ` · Ta note : ${myRating}★` : ''}`
+                : myRating
+                  ? `Ta note : ${myRating}★`
+                  : 'Aucune note pour le moment'
+            }
+          </div>
+        </div>
+        <div class="reactions-row">
+          ${QUICK_REACTIONS.map((r) => {
+            const c = pStats.reactions?.[r.id] || 0;
+            const active = myReactions.has(r.id);
+            return `<button class="reaction-chip ${active ? 'is-active' : ''}" type="button" data-react-id="${r.id}">
+              <span>${escapeHtml(r.label)}</span>
+              ${c > 0 ? `<span style="opacity:0.75;">${c}</span>` : ''}
+            </button>`;
+          }).join('')}
+        </div>
       </div>
 
       <div class="detail-badges">${badges.join('')}</div>
@@ -448,46 +726,264 @@ export function openDetailModal(data, item, callbacks) {
     </div>
   `;
 
-  overlay.hidden = false;
-  document.body.style.overflow = 'hidden';
+  shell.classList.add('detail-open');
 
-  modal.querySelector('#detail-close-btn')?.addEventListener('click', callbacks.onClose);
+  // Surbrillance de la carte active à gauche sans recharger la page
+  document.querySelectorAll('.card[data-open-item]').forEach((card) => {
+    card.classList.toggle('is-selected', card.dataset.openItem === item.slug);
+  });
 
-  modal.querySelectorAll('[data-gallery-src]').forEach((btn) => {
+  drawerContent.querySelector('#detail-close-btn')?.addEventListener('click', callbacks.onClose);
+
+  // Signal fort pour l'algorithme local : clic sur Ouvrir la pépite
+  drawerContent.querySelector('#detail-visit-link')?.addEventListener('click', () => {
+    recordItemOpened(item);
+  });
+
+  // Ma Liste (Favoris)
+  drawerContent.querySelector('#detail-fav-btn')?.addEventListener('click', async () => {
+    const added = await toggleFavoriteItem(item);
+    callbacks.onToast(
+      added ? `« ${item.title} » ajouté à Ma Liste.` : `Retiré de Ma Liste.`,
+      'success'
+    );
+    callbacks.onRefreshSidebar?.();
+    openDetailDrawer(data, item, callbacks);
+  });
+
+  // Notation 5★
+  drawerContent.querySelectorAll('[data-rate-star]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!isEmailAuthenticatedUser()) {
+        callbacks.onToast('Connecte-toi avec un compte e-mail pour noter une pépite.', 'info');
+        callbacks.onRequireEmailAuth();
+        return;
+      }
+      try {
+        const stars = Number(btn.dataset.rateStar);
+        await rateCatalogItem(item, stars);
+        callbacks.onToast(`Note de ${stars}/5 enregistrée !`, 'success');
+        openDetailDrawer(data, item, callbacks);
+      } catch (err) {
+        callbacks.onToast(err.message, 'error');
+      }
+    });
+  });
+
+  // Réactions rapides en 1 clic
+  drawerContent.querySelectorAll('[data-react-id]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!isEmailAuthenticatedUser()) {
+        callbacks.onToast('Connecte-toi avec un compte e-mail pour réagir.', 'info');
+        callbacks.onRequireEmailAuth();
+        return;
+      }
+      try {
+        await toggleItemReaction(item, btn.dataset.reactId);
+        openDetailDrawer(data, item, callbacks);
+      } catch (err) {
+        callbacks.onToast(err.message, 'error');
+      }
+    });
+  });
+
+  drawerContent.querySelectorAll('[data-gallery-src]').forEach((btn) => {
     btn.addEventListener('click', () => {
       showingEmbed = false;
-      modal.querySelectorAll('[data-gallery-src]').forEach((b) => b.classList.remove('is-active'));
+      drawerContent.querySelectorAll('[data-gallery-src]').forEach((b) => b.classList.remove('is-active'));
       btn.classList.add('is-active');
       renderHeroMedia(btn.dataset.gallerySrc);
     });
   });
 
-  modal.querySelector('#detail-toggle-embed')?.addEventListener('click', (e) => {
+  drawerContent.querySelector('#detail-toggle-embed')?.addEventListener('click', (e) => {
     showingEmbed = !showingEmbed;
-    e.currentTarget.querySelector('span').textContent = showingEmbed ? 'Voir la couverture' : 'Aperçu intégré';
+    e.currentTarget.querySelector('span').textContent = showingEmbed ? 'Couverture' : 'Aperçu';
     renderHeroMedia(gallery[0]);
   });
 
-  modal.querySelector('#detail-share-btn')?.addEventListener('click', async () => {
+  drawerContent.querySelector('#detail-share-btn')?.addEventListener('click', async () => {
     const shareUrl = `${window.location.origin}${window.location.pathname}#/item/${encodeURIComponent(item.slug)}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
-      callbacks.onToast('Lien de la pépite copié dans le presse-papiers !', 'success');
+      callbacks.onToast('Lien copié dans le presse-papiers !', 'success');
     } catch {
       callbacks.onToast(shareUrl, 'info');
     }
   });
 
-  modal.querySelectorAll('[data-open-similar]').forEach((btn) => {
+  drawerContent.querySelectorAll('[data-open-similar]').forEach((btn) => {
     btn.addEventListener('click', () => callbacks.onOpenItem(btn.dataset.openSimilar));
   });
 }
 
-export function closeDetailModal() {
-  const overlay = document.getElementById('detail-modal-overlay');
-  const modal = document.getElementById('detail-modal');
-  if (!overlay) return;
-  overlay.hidden = true;
-  if (modal) modal.innerHTML = '';
-  document.body.style.overflow = '';
+export function closeDetailDrawer() {
+  const shell = document.getElementById('app-shell');
+  const drawerContent = document.getElementById('detail-drawer-content');
+  shell?.classList.remove('detail-open');
+  if (drawerContent) drawerContent.innerHTML = '';
+  document.querySelectorAll('.card.is-selected').forEach((c) => c.classList.remove('is-selected'));
+}
+
+/* ==========================================================================
+   MODALE « SUGGÉRER UNE PÉPITE » (Formulaire rapide + « + Plus de détails »)
+   ========================================================================== */
+
+export function openSuggestModal(data, callbacks) {
+  if (!isEmailAuthenticatedUser()) {
+    callbacks.onToast('Connecte-toi avec un compte e-mail pour proposer une pépite.', 'info');
+    callbacks.onRequireEmailAuth();
+    return;
+  }
+
+  const overlay = document.getElementById('suggest-modal-overlay');
+  const modal = document.getElementById('suggest-modal');
+  let showExtra = false;
+
+  function renderForm() {
+    const firstCat = data.categories[0];
+    modal.innerHTML = `
+      <button id="suggest-close-btn" class="icon-btn icon-btn--ghost detail-close" type="button" aria-label="Fermer">
+        ${renderIcon('close', 18)}
+      </button>
+      <div class="catalog-kicker">Partager une trouvaille · Le Labo</div>
+      <h2 class="detail-title" style="font-size:32px; margin-bottom:4px;">Suggérer une pépite</h2>
+      <p class="detail-tagline" style="font-size:13.5px; margin-bottom:18px;">
+        Ta proposition apparaîtra dans <strong>Le Labo</strong> avant d'être promue dans la sélection officielle.
+      </p>
+
+      <form id="suggest-form">
+        <div class="field">
+          <label for="sug-url">Lien de la pépite *</label>
+          <input id="sug-url" name="url" type="url" required placeholder="https://..." />
+        </div>
+
+        <div class="editor-grid-2" style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+          <div class="field">
+            <label for="sug-title">Titre *</label>
+            <input id="sug-title" name="title" type="text" required maxlength="110" placeholder="Ex. Neal.fun" />
+          </div>
+          <div class="field">
+            <label for="sug-cat">Catégorie suggérée</label>
+            <select id="sug-cat" name="categoryId">
+              ${data.categories.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="sug-tagline">Pourquoi c'est une pépite ? *</label>
+          <textarea id="sug-tagline" name="tagline" rows="2" required maxlength="320" placeholder="En une ou deux phrases complices : qu'est-ce qui rend ce lien génial ?"></textarea>
+        </div>
+
+        <button id="sug-toggle-extra" class="btn btn--ghost btn--sm" type="button" style="margin-bottom:12px;">
+          ${showExtra ? '− Masquer les détails supplémentaires' : '+ Plus de détails (tags, humeurs, image...)'}
+        </button>
+
+        <div id="sug-extra-fields" ${showExtra ? '' : 'hidden'}>
+          <div class="editor-grid-2" style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+            <div class="field">
+              <label for="sug-subcat">Sous-catégorie</label>
+              <select id="sug-subcat" name="subcategoryId">
+                <option value="">Aucune</option>
+                ${(firstCat?.subcategories || []).map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="sug-tags">Tags (séparés par des virgules)</label>
+              <input id="sug-tags" name="tags" type="text" placeholder="gratuit, créatif, multijoueur" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="sug-image">URL d'une image d'aperçu (optionnel)</label>
+            <input id="sug-image" name="image" type="url" placeholder="https://..." />
+          </div>
+
+          <div class="field">
+            <label>Humeurs correspondantes</label>
+            <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px;">
+              ${data.moods
+                .map(
+                  (m) => `<label class="mood-pill" style="cursor:pointer;">
+                    <input type="checkbox" name="mood" value="${escapeHtml(m.id)}" style="accent-color:var(--accent);" />
+                    <span>${escapeHtml(m.label)}</span>
+                  </label>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <button id="sug-submit-btn" class="btn btn--primary" type="submit" style="width:100%; margin-top:8px;">
+          Envoyer dans Le Labo
+        </button>
+      </form>
+    `;
+
+    modal.querySelector('#suggest-close-btn')?.addEventListener('click', () => {
+      overlay.hidden = true;
+    });
+
+    modal.querySelector('#sug-toggle-extra')?.addEventListener('click', () => {
+      showExtra = !showExtra;
+      const extraBox = modal.querySelector('#sug-extra-fields');
+      const toggleBtn = modal.querySelector('#sug-toggle-extra');
+      extraBox.hidden = !showExtra;
+      toggleBtn.textContent = showExtra
+        ? '− Masquer les détails supplémentaires'
+        : '+ Plus de détails (tags, humeurs, image...)';
+    });
+
+    modal.querySelector('#sug-cat')?.addEventListener('change', (e) => {
+      const cat = getCategoryById(data, e.target.value);
+      const subSel = modal.querySelector('#sug-subcat');
+      if (subSel) {
+        subSel.innerHTML = `<option value="">Aucune</option>${(cat?.subcategories || [])
+          .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`)
+          .join('')}`;
+      }
+    });
+
+    modal.querySelector('#suggest-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.currentTarget);
+      const submitBtn = modal.querySelector('#sug-submit-btn');
+      submitBtn.disabled = true;
+
+      try {
+        const moods = fd.getAll('mood').map(String);
+        const tags = String(fd.get('tags') || '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean);
+
+        await submitLabSuggestion({
+          url: fd.get('url'),
+          title: fd.get('title'),
+          tagline: fd.get('tagline'),
+          categoryId: fd.get('categoryId'),
+          subcategoryId: fd.get('subcategoryId'),
+          tags,
+          moods,
+          image: fd.get('image')
+        });
+
+        overlay.hidden = true;
+        callbacks.onToast('Pépite envoyée dans Le Labo ! Merci pour la découverte.', 'success');
+        callbacks.onSubmitted?.();
+      } catch (err) {
+        callbacks.onToast(err.message, 'error');
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  }
+
+  overlay.hidden = false;
+  renderForm();
+
+  overlay.onclick = (e) => {
+    if (e.target === overlay) overlay.hidden = true;
+  };
 }

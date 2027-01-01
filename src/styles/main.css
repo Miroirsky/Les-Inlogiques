@@ -37,7 +37,8 @@
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
   /* Dimensions & rayons */
-  --sidebar-width: 276px;
+  --sidebar-width: 272px;
+  --detail-width: 450px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 18px;
@@ -148,13 +149,18 @@ a {
   flex: 1;
   min-width: 0;
   margin-left: var(--sidebar-width);
-  transition: margin-left var(--transition-med);
+  margin-right: 0;
+  transition: margin-left var(--transition-med), margin-right var(--transition-med);
   position: relative;
   padding-bottom: 88px;
 }
 
 .app-shell.sidebar-collapsed .app-main {
   margin-left: 0;
+}
+
+.app-shell.detail-open .app-main {
+  margin-right: var(--detail-width);
 }
 
 /* Lueur d'ambiance très subtile en haut de page liée à l'accent dynamique */
@@ -316,7 +322,13 @@ a {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Responsive mobile */
+/* Responsive tablette / mobile */
+@media (max-width: 1180px) {
+  .app-shell.detail-open .app-main {
+    margin-right: 0;
+  }
+}
+
 @media (max-width: 960px) {
   .app-main {
     margin-left: 0;

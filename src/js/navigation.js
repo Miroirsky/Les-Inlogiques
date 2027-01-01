@@ -1,12 +1,13 @@
 /**
  * Barre latérale gauche (inspiration ChatGPT) :
+ * - Accueil, Recherche, Ma Liste, Le Labo, Surprends-moi, Suggérer une pépite
  * - Catégories + sous-catégories dépliables
  * - Filtres Humeur / Temps dispo
- * - Repliement desktop + tiroir mobile
  */
 
 import { renderIcon } from './icons.js';
 import { escapeHtml, getItemsByCategory } from './content.js';
+import { getLocalFavorites } from './recommender.js';
 
 export function initSidebarControls(state, callbacks) {
   const shell = document.getElementById('app-shell');
@@ -15,7 +16,10 @@ export function initSidebarControls(state, callbacks) {
   const expandBtn = document.getElementById('sidebar-expand-btn');
   const brandHomeBtn = document.getElementById('brand-home-btn');
   const navHomeBtn = document.getElementById('nav-home');
+  const navMyListBtn = document.getElementById('nav-mylist');
+  const navLabBtn = document.getElementById('nav-lab');
   const navSurpriseBtn = document.getElementById('nav-surprise-btn');
+  const navSuggestBtn = document.getElementById('nav-suggest-btn');
 
   const isMobile = () => window.matchMedia('(max-width: 960px)').matches;
 
@@ -24,19 +28,13 @@ export function initSidebarControls(state, callbacks) {
   }
 
   collapseBtn?.addEventListener('click', () => {
-    if (isMobile()) {
-      closeMobileDrawer();
-    } else {
-      shell.classList.add('sidebar-collapsed');
-    }
+    if (isMobile()) closeMobileDrawer();
+    else shell.classList.add('sidebar-collapsed');
   });
 
   expandBtn?.addEventListener('click', () => {
-    if (isMobile()) {
-      shell.classList.add('mobile-sidebar-open');
-    } else {
-      shell.classList.remove('sidebar-collapsed');
-    }
+    if (isMobile()) shell.classList.add('mobile-sidebar-open');
+    else shell.classList.remove('sidebar-collapsed');
   });
 
   backdrop?.addEventListener('click', closeMobileDrawer);
@@ -51,8 +49,23 @@ export function initSidebarControls(state, callbacks) {
     closeMobileDrawer();
   });
 
+  navMyListBtn?.addEventListener('click', () => {
+    callbacks.onNavigateMyList();
+    closeMobileDrawer();
+  });
+
+  navLabBtn?.addEventListener('click', () => {
+    callbacks.onNavigateLab();
+    closeMobileDrawer();
+  });
+
   navSurpriseBtn?.addEventListener('click', () => {
     callbacks.onSurprise();
+    closeMobileDrawer();
+  });
+
+  navSuggestBtn?.addEventListener('click', () => {
+    callbacks.onOpenSuggest();
     closeMobileDrawer();
   });
 
@@ -65,13 +78,21 @@ export function renderSidebar(data, state, callbacks) {
   const categoriesEl = document.getElementById('sidebar-categories');
   const moodsEl = document.getElementById('sidebar-moods');
   const navHomeBtn = document.getElementById('nav-home');
+  const navMyListBtn = document.getElementById('nav-mylist');
+  const navMyListCount = document.getElementById('nav-mylist-count');
+  const navLabBtn = document.getElementById('nav-lab');
 
   if (brandNameEl) brandNameEl.textContent = data.site.name;
   if (brandSloganEl) brandSloganEl.textContent = data.site.slogan;
 
   navHomeBtn?.classList.toggle('is-active', state.view === 'home');
+  navMyListBtn?.classList.toggle('is-active', state.view === 'mylist');
+  navLabBtn?.classList.toggle('is-active', state.view === 'lab');
 
-  // Catégories + sous-catégories dépliables
+  if (navMyListCount) {
+    navMyListCount.textContent = String(getLocalFavorites().length);
+  }
+
   categoriesEl.innerHTML = data.categories
     .map((cat) => {
       const count = getItemsByCategory(data, cat.id).length;
@@ -135,7 +156,6 @@ export function renderSidebar(data, state, callbacks) {
     })
     .join('');
 
-  // Humeurs / Temps dispo
   moodsEl.innerHTML = data.moods
     .map((mood) => {
       const isActive = state.view === 'mood' && state.activeMoodId === mood.id;
@@ -150,7 +170,6 @@ export function renderSidebar(data, state, callbacks) {
     })
     .join('');
 
-  // Écouteurs délégués
   categoriesEl.querySelectorAll('[data-cat-select]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const catId = btn.dataset.catSelect;
@@ -163,11 +182,8 @@ export function renderSidebar(data, state, callbacks) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const catId = btn.dataset.catToggle;
-      if (state.openCategories.has(catId)) {
-        state.openCategories.delete(catId);
-      } else {
-        state.openCategories.add(catId);
-      }
+      if (state.openCategories.has(catId)) state.openCategories.delete(catId);
+      else state.openCategories.add(catId);
       renderSidebar(data, state, callbacks);
     });
   });

@@ -604,6 +604,25 @@
   border-color: var(--border-strong);
 }
 
+.card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.card-hint-pill {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(17, 17, 20, 0.84);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+}
+
 .card:hover .card-media img {
   opacity: 0.86;
 }
@@ -770,7 +789,213 @@
   color: var(--text-secondary);
 }
 
-/* ---------- Modales (Fiche détaillée, Recherche Ctrl+K, Auth) ---------- */
+/* ---------- Panneau latéral droit en Split-View (Fiche détaillée) ---------- */
+.detail-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--detail-width);
+  max-width: 100vw;
+  background: var(--bg-sidebar);
+  border-left: 1px solid var(--border-medium);
+  z-index: 48;
+  transform: translateX(100%);
+  transition: transform var(--transition-med);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: -16px 0 48px rgba(0, 0, 0, 0.35);
+}
+
+.app-shell.detail-open .detail-drawer {
+  transform: translateX(0);
+}
+
+.detail-drawer-scroll {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.detail-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 10;
+}
+
+/* Notation 5 étoiles & Réactions rapides */
+.social-rating-box {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 20px;
+}
+
+.stars-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.stars-interactive {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.star-btn {
+  color: var(--text-muted);
+  padding: 3px;
+  border-radius: 5px;
+  transition: color var(--transition-fast), transform var(--transition-fast);
+}
+
+.star-btn:hover,
+.star-btn.is-filled {
+  color: #fbbf24;
+}
+
+.star-summary {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.reactions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.reaction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  transition: border-color var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+}
+
+.reaction-chip:hover {
+  border-color: var(--border-medium);
+  color: var(--text-primary);
+}
+
+.reaction-chip.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+
+/* Le Labo : Cartes de propositions communautaires */
+.lab-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 18px;
+}
+
+.lab-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  gap: 14px;
+  transition: border-color var(--transition-fast);
+}
+
+.lab-card:hover {
+  border-color: var(--border-strong);
+}
+
+.lab-votes-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.lab-vote-group {
+  display: flex;
+  gap: 6px;
+}
+
+.lab-vote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.lab-vote-btn:hover {
+  border-color: var(--border-medium);
+  color: var(--text-primary);
+}
+
+.lab-vote-btn.is-up {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: var(--success);
+}
+
+.lab-vote-btn.is-meh {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: var(--danger);
+}
+
+.catalog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.sort-select {
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-medium);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.suggest-modal {
+  width: 100%;
+  max-width: 540px;
+  margin-top: 28px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-lg);
+  padding: 26px 28px;
+  position: relative;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+}
+
+/* ---------- Modales (Recherche Ctrl+K, Suggestion, Auth) ---------- */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -867,7 +1092,7 @@
 }
 
 .detail-body {
-  padding: 20px 32px 32px;
+  padding: 18px 22px 32px;
 }
 
 .detail-header {
@@ -968,8 +1193,8 @@
 
 .similar-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .similar-card {

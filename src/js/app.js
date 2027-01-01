@@ -1,5 +1,8 @@
 /**
- * Point d'entrée du site public — Les Inlogiques
+ * Point d'entrée du site public v2 — Les Inlogiques
+ * - Split-View à droite
+ * - Algorithme de recommandation local (100 % localStorage)
+ * - Firestore ultra-économe (1 doc meta/stats + Ma Liste + Le Labo)
  */
 
 import '../styles/main.css';
@@ -12,25 +15,34 @@ import {
 } from './content.js';
 import { initSidebarControls, renderSidebar } from './navigation.js';
 import {
-  closeDetailModal,
-  openDetailModal,
+  closeDetailDrawer,
+  openDetailDrawer,
+  openSuggestModal,
   renderCategoryView,
   renderHomeView,
-  renderMoodView
+  renderLabView,
+  renderMoodView,
+  renderMyListView
 } from './ui.js';
 import { initSearchPalette } from './search.js';
-import { initAuthUI } from './auth.js';
+import { initAuthUI, subscribeAuthState } from './auth.js';
+import { resetRecommendationProfile } from './recommender.js';
+import { fetchGlobalStatsOnce, syncUserAccountDoc } from './social.js';
 
 const state = {
   data: null,
-  view: 'home', // 'home' | 'category' | 'mood'
+  view: 'home', // 'home' | 'category' | 'mood' | 'mylist' | 'lab'
   activeCategoryId: null,
   activeSubcategoryId: null,
   activeMoodId: null,
   activeTag: null,
+  sortMode: 'auto',
+  openItemSlug: null,
   heroIndex: 0,
   openCategories: new Set()
 };
+
+let authUi = null;
 
 function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
@@ -39,9 +51,7 @@ function showToast(message, type = 'info') {
   el.className = `toast toast--${type}`;
   el.textContent = message;
   container.appendChild(el);
-  setTimeout(() => {
-    el.remove();
-  }, 3400);
+  setTimeout(() => el.remove(), 3600);
 }
 
 function renderApp() {
@@ -54,6 +64,10 @@ function renderApp() {
     renderCategoryView(mainEl, state.data, state, callbacks);
   } else if (state.view === 'mood') {
     renderMoodView(mainEl, state.data, state, callbacks);
+  } else if (state.view === 'mylist') {
+    renderMyListView(mainEl, state.data, state, callbacks);
+  } else if (state.view === 'lab') {
+    renderLabView(mainEl, state.data, state, callbacks);
   } else {
     renderHomeView(mainEl, state.data, state, callbacks);
   }
@@ -67,19 +81,24 @@ function openItemBySlug(slug, updateHash = true) {
     return;
   }
 
+  state.openItemSlug = item.slug;
+
   if (updateHash && window.location.hash !== `#/item/${slug}`) {
     window.history.pushState(null, '', `#/item/${encodeURIComponent(slug)}`);
   }
 
-  openDetailModal(state.data, item, {
-    onClose: handleCloseModal,
+  openDetailDrawer(state.data, item, {
+    onClose: handleCloseDrawer,
     onOpenItem: (nextSlug) => openItemBySlug(nextSlug, true),
-    onToast: showToast
+    onToast: showToast,
+    onRequireEmailAuth: () => authUi?.openAuthModal('login'),
+    onRefreshSidebar: () => renderSidebar(state.data, state, callbacks)
   });
 }
 
-function handleCloseModal() {
-  closeDetailModal();
+function handleCloseDrawer() {
+  state.openItemSlug = null;
+  closeDetailDrawer();
   if (window.location.hash.startsWith('#/item/')) {
     window.history.pushState(null, '', window.location.pathname + window.location.search);
   }
@@ -91,7 +110,8 @@ function syncFromHash() {
     const slug = decodeURIComponent(match[1]);
     openItemBySlug(slug, false);
   } else {
-    closeDetailModal();
+    state.openItemSlug = null;
+    closeDetailDrawer();
   }
 }
 
@@ -127,12 +147,42 @@ const callbacks = {
     renderApp();
   },
 
+  onNavigateMyList() {
+    state.view = 'mylist';
+    state.activeCategoryId = null;
+    state.activeSubcategoryId = null;
+    state.activeMoodId = null;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderApp();
+  },
+
+  onNavigateLab() {
+    state.view = 'lab';
+    state.activeCategoryId = null;
+    state.activeSubcategoryId = null;
+    state.activeMoodId = null;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    renderApp();
+  },
+
   onSurprise() {
     if (!state.data) return;
     const pool = getPublishedItems(state.data);
     if (pool.length === 0) return;
     const picked = pool[Math.floor(Math.random() * pool.length)];
     openItemBySlug(picked.slug, true);
+  },
+
+  onOpenSuggest() {
+    if (!state.data) return;
+    openSuggestModal(state.data, {
+      onToast: showToast,
+      onRequireEmailAuth: () => authUi?.openAuthModal('login'),
+      onSubmitted: () => {
+        state.view = 'lab';
+        renderApp();
+      }
+    });
   },
 
   onOpenItem(slug) {
@@ -143,17 +193,18 @@ const callbacks = {
 async function bootstrap() {
   initSidebarControls(state, callbacks);
   initSearchPalette(() => state.data, (slug) => openItemBySlug(slug, true));
-  initAuthUI(showToast);
 
-  // Fermeture des modales au clic sur l'arrière-plan ou Échap
-  const detailOverlay = document.getElementById('detail-modal-overlay');
-  detailOverlay?.addEventListener('click', (e) => {
-    if (e.target === detailOverlay) handleCloseModal();
+  authUi = initAuthUI(showToast, {
+    onResetRecommendations: () => {
+      resetRecommendationProfile();
+      showToast('Ton profil local de recommandation a été réinitialisé.', 'success');
+      renderApp();
+    }
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !detailOverlay.hidden) {
-      handleCloseModal();
+    if (e.key === 'Escape' && state.openItemSlug) {
+      handleCloseDrawer();
     }
   });
 
@@ -165,6 +216,22 @@ async function bootstrap() {
     applyDynamicAccent(state.data.site.defaultAccent);
     renderApp();
     syncFromHash();
+
+    // Chargement asynchrone ultra-économe du document unique meta/stats (avec cache local 10 min)
+    fetchGlobalStatsOnce(false).then(() => {
+      if (state.view !== 'lab') renderApp();
+      if (state.openItemSlug) openItemBySlug(state.openItemSlug, false);
+    });
+
+    // Synchronisation de Ma Liste & des votes lors de la connexion d'un compte e-mail
+    subscribeAuthState(async (user) => {
+      if (user && !user.isAnonymous && state.data) {
+        await syncUserAccountDoc(user, state.data.items);
+        renderSidebar(state.data, state, callbacks);
+        if (state.view === 'mylist' || state.view === 'lab') renderApp();
+        if (state.openItemSlug) openItemBySlug(state.openItemSlug, false);
+      }
+    });
   } catch (err) {
     const mainEl = document.getElementById('main-content');
     mainEl.innerHTML = `<section class="catalog-view">

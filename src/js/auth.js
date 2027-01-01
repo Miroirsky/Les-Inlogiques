@@ -79,7 +79,7 @@ function getUserDisplayName(user) {
   return user.displayName || user.email?.split('@')[0] || 'Membre';
 }
 
-export function initAuthUI(onToast) {
+export function initAuthUI(onToast, options = {}) {
   const footerEl = document.getElementById('sidebar-auth-footer');
   const overlay = document.getElementById('auth-modal-overlay');
   const modal = document.getElementById('auth-modal');
@@ -120,16 +120,26 @@ export function initAuthUI(onToast) {
 
     footerEl.innerHTML = `
       ${
-        popoverOpen && isSignedIn
+        popoverOpen
           ? `<div class="profile-popover" role="menu">
               <div class="profile-popover-info">
                 <div class="profile-name">${escapeHtml(name)}</div>
                 <div class="profile-popover-email">${
-                  isGuest
-                    ? 'Session anonyme temporaire'
-                    : escapeHtml(currentUser.email || '')
+                  !isSignedIn
+                    ? 'Navigation libre (profil local actif)'
+                    : isGuest
+                      ? 'Session anonyme temporaire'
+                      : escapeHtml(currentUser.email || '')
                 }</div>
               </div>
+              ${
+                !isSignedIn
+                  ? `<button class="profile-popover-item" type="button" data-auth-action="login">
+                      ${renderIcon('user', 15)}
+                      <span>Se connecter / S'inscrire</span>
+                    </button>`
+                  : ''
+              }
               ${
                 isGuest
                   ? `<button class="profile-popover-item" type="button" data-auth-action="upgrade">
@@ -138,10 +148,22 @@ export function initAuthUI(onToast) {
                     </button>`
                   : ''
               }
-              <button class="profile-popover-item profile-popover-item--danger" type="button" data-auth-action="logout">
-                ${renderIcon('logout', 15)}
-                <span>Se déconnecter</span>
-              </button>
+              ${
+                options.onResetRecommendations
+                  ? `<button class="profile-popover-item" type="button" data-auth-action="reset-rec">
+                      ${renderIcon('refresh', 15)}
+                      <span>Réinitialiser mes recommandations</span>
+                    </button>`
+                  : ''
+              }
+              ${
+                isSignedIn
+                  ? `<button class="profile-popover-item profile-popover-item--danger" type="button" data-auth-action="logout">
+                      ${renderIcon('logout', 15)}
+                      <span>Se déconnecter</span>
+                    </button>`
+                  : ''
+              }
             </div>`
           : ''
       }
@@ -159,12 +181,22 @@ export function initAuthUI(onToast) {
 
     footerEl.querySelector('#profile-trigger-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!currentUser) {
+      if (!currentUser && !options.onResetRecommendations) {
         openAuthModal('login');
       } else {
         popoverOpen = !popoverOpen;
         renderFooter();
       }
+    });
+
+    footerEl.querySelector('[data-auth-action="login"]')?.addEventListener('click', () => {
+      openAuthModal('login');
+    });
+
+    footerEl.querySelector('[data-auth-action="reset-rec"]')?.addEventListener('click', () => {
+      popoverOpen = false;
+      renderFooter();
+      options.onResetRecommendations?.();
     });
 
     footerEl.querySelector('[data-auth-action="upgrade"]')?.addEventListener('click', () => {
