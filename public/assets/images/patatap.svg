@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1d0f1b"/>
+      <stop offset="100%" stop-color="#0d0d10"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="34%" r="60%">
+      <stop offset="0%" stop-color="#EC4899" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#EC4899" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect width="960" height="540" fill="url(#glow)"/>
+  <polygon points="624,137 719,302 529,302" stroke="#EC4899" stroke-width="2.5" stroke-opacity="0.55" fill="#EC4899" fill-opacity="0.12"/><rect x="494" y="177" width="90" height="90" rx="14" stroke="#EC4899" stroke-opacity="0.35" stroke-width="2" fill="none"/>
+  <rect x="0" y="302" width="960" height="238" fill="url(#bg)" fill-opacity="0.58"/>
+  <text x="44" y="450" fill="#EC4899" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" letter-spacing="3">SYNTHÉ AUDIOVISUEL</text>
+  <text x="44" y="500" fill="#F5F3EE" font-family="Georgia, serif" font-size="42" font-weight="600">Patatap</text>
+</svg>

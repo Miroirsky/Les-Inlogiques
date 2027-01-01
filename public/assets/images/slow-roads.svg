@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0c1622"/>
+      <stop offset="100%" stop-color="#0d0d10"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="34%" r="60%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect width="960" height="540" fill="url(#glow)"/>
+  <path d="M0 356.40000000000003 Q 336 259.2 624 334.8 T 960 302.40000000000003 L 960 540 L 0 540 Z" fill="#38BDF8" fill-opacity="0.16"/><path d="M 460.79999999999995 540 Q 537.6 388.8 652.8000000000001 313.2" stroke="#38BDF8" stroke-width="3" stroke-opacity="0.7" fill="none"/><circle cx="691.1999999999999" cy="183.60000000000002" r="56" fill="#38BDF8" fill-opacity="0.3"/>
+  <rect x="0" y="302" width="960" height="238" fill="url(#bg)" fill-opacity="0.58"/>
+  <text x="44" y="450" fill="#38BDF8" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" letter-spacing="3">ROUTE ZEN EN 3D</text>
+  <text x="44" y="500" fill="#F5F3EE" font-family="Georgia, serif" font-size="42" font-weight="600">Slow Roads</text>
+</svg>

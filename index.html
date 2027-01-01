@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Les Inlogiques — La crème de la crème du web, sans la logique.</title>
+    <meta
+      name="description"
+      content="Plateforme personnelle de découverte et de divertissement : jeux en ligne, expériences interactives, outils brillants, vidéos et curiosités du web."
+    />
+    <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app-shell" class="app-shell">
+      <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+      <!-- Barre latérale gauche (inspiration ChatGPT) -->
+      <aside id="sidebar" class="sidebar" aria-label="Navigation principale">
+        <div class="sidebar-header">
+          <button id="brand-home-btn" class="brand-lockup" type="button" aria-label="Retour à l'accueil">
+            <span class="brand-title">
+              <span id="brand-name">Les Inlogiques</span>
+              <span class="brand-dot" aria-hidden="true"></span>
+            </span>
+            <span id="brand-slogan" class="brand-slogan">La crème de la crème du web, sans la logique.</span>
+          </button>
+
+          <div class="sidebar-header-actions">
+            <button id="sidebar-search-icon" class="icon-btn icon-btn--ghost" type="button" title="Rechercher (Ctrl+K)" aria-label="Rechercher">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </button>
+            <button id="sidebar-collapse-btn" class="icon-btn icon-btn--ghost" type="button" title="Replier la barre latérale" aria-label="Replier la barre latérale">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <nav class="sidebar-scroll" aria-label="Explorer les pépites">
+          <div class="sidebar-group">
+            <button id="nav-home" class="nav-item is-active" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              <span>Accueil</span>
+            </button>
+            <button id="nav-search-btn" class="nav-item" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <span>Rechercher</span>
+              <span class="nav-item-kbd">Ctrl K</span>
+            </button>
+            <button id="nav-surprise-btn" class="nav-item nav-item--surprise" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>
+              <span>Surprends-moi</span>
+            </button>
+          </div>
+
+          <div class="sidebar-group">
+            <div class="sidebar-section-label">Catégories</div>
+            <div id="sidebar-categories"></div>
+          </div>
+
+          <div class="sidebar-group">
+            <div class="sidebar-section-label">Humeur &amp; temps dispo</div>
+            <div id="sidebar-moods" class="mood-pills"></div>
+          </div>
+        </nav>
+
+        <!-- Bloc profil utilisateur en bas de sidebar (Firebase Auth) -->
+        <div id="sidebar-auth-footer" class="sidebar-footer"></div>
+      </aside>
+
+      <!-- Boutons flottants quand la sidebar est repliée ou sur mobile -->
+      <div class="top-floating-bar">
+        <button id="sidebar-expand-btn" class="icon-btn" type="button" title="Ouvrir la barre latérale" aria-label="Ouvrir la barre latérale">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+        </button>
+        <button id="floating-search-btn" class="icon-btn" type="button" title="Rechercher (Ctrl+K)" aria-label="Rechercher">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        </button>
+      </div>
+
+      <!-- Zone principale -->
+      <main id="app-main" class="app-main">
+        <div id="main-content" class="main-content" aria-live="polite"></div>
+      </main>
+    </div>
+
+    <!-- Modale fiche détaillée -->
+    <div id="detail-modal-overlay" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-label="Détails de la pépite">
+      <div id="detail-modal" class="detail-modal"></div>
+    </div>
+
+    <!-- Palette de recherche instantanée (Ctrl+K) -->
+    <div id="search-modal-overlay" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-label="Recherche rapide">
+      <div class="search-modal">
+        <div class="search-input-wrap">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input
+            id="search-palette-input"
+            class="search-input"
+            type="search"
+            placeholder="Rechercher une pépite, un tag, une humeur, une catégorie..."
+            autocomplete="off"
+          />
+          <button id="search-close-btn" class="icon-btn icon-btn--ghost" type="button" aria-label="Fermer la recherche">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <div id="search-palette-results" class="search-results"></div>
+        <div class="search-footer">
+          <span>↑↓ naviguer · Entrée ouvrir · Échap fermer</span>
+          <span id="search-count-label"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modale Authentification Firebase -->
+    <div id="auth-modal-overlay" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-label="Compte utilisateur">
+      <div id="auth-modal" class="auth-modal"></div>
+    </div>
+
+    <!-- Notifications toast -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <script type="module" src="/src/js/app.js"></script>
+  </body>
+</html>

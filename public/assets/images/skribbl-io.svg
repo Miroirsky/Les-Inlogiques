@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1d1117"/>
+      <stop offset="100%" stop-color="#0d0d10"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="34%" r="60%">
+      <stop offset="0%" stop-color="#FB7185" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#FB7185" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <rect width="960" height="540" fill="url(#glow)"/>
+  <path d="M0 189 C 240 81 528 297 960 135" stroke="#FB7185" stroke-width="3" stroke-opacity="0.55" fill="none"/><path d="M0 259.2 C 288 151.20000000000002 576 367.20000000000005 960 205.2" stroke="#FB7185" stroke-width="2" stroke-opacity="0.3" fill="none"/>
+  <rect x="0" y="302" width="960" height="238" fill="url(#bg)" fill-opacity="0.58"/>
+  <text x="44" y="450" fill="#FB7185" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" letter-spacing="3">DESSIN MULTIJOUEUR</text>
+  <text x="44" y="500" fill="#F5F3EE" font-family="Georgia, serif" font-size="42" font-weight="600">Skribbl.io</text>
+</svg>

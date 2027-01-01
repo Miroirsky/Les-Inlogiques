@@ -1,0 +1,22 @@
+# Dépendances & build
+node_modules/
+dist/
+.vite/
+
+# Éditeur administrateur local privé (ne jamais publier sur GitHub / GitHub Pages)
+admin.html
+
+# Environnement & secrets locaux
+.env
+.env.local
+.env.*.local
+
+# Logs & éditeurs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

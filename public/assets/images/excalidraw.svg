@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 720" width="720" height="720">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#121324"/>
+      <stop offset="100%" stop-color="#0d0d10"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="34%" r="60%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="720" height="720" fill="url(#bg)"/>
+  <rect width="720" height="720" fill="url(#glow)"/>
+  <rect x="331.2" y="129.6" width="240" height="160" rx="14" stroke="#818CF8" stroke-width="2.5" stroke-dasharray="8 6" fill="#818CF8" fill-opacity="0.1"/><path d="M 259.2 345.59999999999997 L 403.20000000000005 273.6" stroke="#818CF8" stroke-width="2.5"/><circle cx="216" cy="360" r="48" stroke="#818CF8" stroke-width="2" fill="none"/>
+  <rect x="0" y="403" width="720" height="317" fill="url(#bg)" fill-opacity="0.58"/>
+  <text x="44" y="630" fill="#818CF8" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" letter-spacing="3">CROQUIS COLLABORATIF</text>
+  <text x="44" y="680" fill="#F5F3EE" font-family="Georgia, serif" font-size="42" font-weight="600">Excalidraw</text>
+</svg>

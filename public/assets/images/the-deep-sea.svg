@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" width="600" height="800">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07131f"/>
+      <stop offset="100%" stop-color="#0d0d10"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="72%" cy="34%" r="60%">
+      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="800" fill="url(#bg)"/>
+  <rect width="600" height="800" fill="url(#glow)"/>
+  <line x1="60" y1="176" x2="540" y2="176" stroke="#0EA5E9" stroke-opacity="0.5" stroke-width="2"/><line x1="60" y1="272" x2="480" y2="272" stroke="#0EA5E9" stroke-opacity="0.35" stroke-width="2"/><line x1="60" y1="368" x2="420" y2="368" stroke="#0EA5E9" stroke-opacity="0.22" stroke-width="2"/><circle cx="372" cy="320" r="85" fill="#0EA5E9" fill-opacity="0.2"/>
+  <rect x="0" y="448" width="600" height="352" fill="url(#bg)" fill-opacity="0.58"/>
+  <text x="44" y="710" fill="#0EA5E9" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" letter-spacing="3">10 924 MÈTRES</text>
+  <text x="44" y="760" fill="#F5F3EE" font-family="Georgia, serif" font-size="42" font-weight="600">The Deep Sea</text>
+</svg>
